@@ -92,6 +92,7 @@ qlik-works/
   "Qlik": {
     "Host": "qlik-central.sirket.local",     // sunucu sertifikasındaki ad ile aynı olmalı
     "QrsPort": 4242, "EnginePort": 4747,
+    "EngineHost": "",                         // İSTEĞE BAĞLI: Engine başka bir node'daysa onun FQDN'i; boşsa Host
     "ClientCertificatePath": "C:\\QlikCerts\\client.pfx",
     "ClientCertificatePassword": "",          // tercihen ortam değişkeni: QSC_Qlik__ClientCertificatePassword
     "RootCertificatePath": "",                // İSTEĞE BAĞLI; boşsa Windows deposu + pfx içindeki CA kullanılır
@@ -144,7 +145,12 @@ Ayrıca senaryo × durum tablosunu içeren bir `CleanupSummary` sayfası eklenir
    2. `RootCertificatePath`: verilirse bu dosya kullanılır. Verilip dosya yoksa araç açık bir hatayla durur.
    3. `client.pfx` içinde gelen CA sertifikaları (pfx zinciri içeriyorsa).
    4. Hiçbiri yoksa bağlantı reddedilir ve logda çözüm önerisi yazar. Bu durumda `"AcceptAnyServerCertificate": true` ile sunucu sertifikası doğrulanmadan kabul edilebilir. Bu, yalnızca pfx ile çalışan eski script'lerin davranışıdır; sunucu kimliği kontrol edilmez, bu yüzden yalnızca güvenilir iç ağda kullanın.
-5. Bu makineden central node'un 4242 ve 4747 portlarına erişilebilmeli; firewall'u kontrol edin.
+5. Bu makineden QRS için 4242, Engine için 4747 portuna erişilebilmeli. Kontrol için (PowerShell):
+   ```powershell
+   Test-NetConnection qlik-central.sirket.local -Port 4242
+   Test-NetConnection qlik-central.sirket.local -Port 4747
+   ```
+   Silinecek her satır Engine'e ihtiyaç duyar (A: DestroyObject, B/C: JSON yedek). Araç ön kontrolden sonra 4747'yi dener; erişemezse execute modunda **hiçbir şey silmeden** durur, dry-run'da satırları uyarıyla raporlar. Engine başka bir node'da çalışıyorsa (QMC → Engines) `EngineHost` ayarını o node'un adıyla verin.
 
 ### 6.2 Servis hesabı
 - `INTERNAL\sa_api` yerleşik bir hesaptır ve varsayılan olarak RootAdmin'dir. Başka bir hesap kullanırsanız bu hesabın **RootAdmin** rolüne ya da en azından `App`, `App.Object` ve `ExportAppData` üzerinde Read/Update/Delete yetkisine sahip olması gerekir.

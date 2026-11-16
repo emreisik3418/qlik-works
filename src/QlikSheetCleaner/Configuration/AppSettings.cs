@@ -33,6 +33,11 @@ public sealed class QlikSettings
     public string Host { get; set; } = "";
     public int QrsPort { get; set; } = 4242;
     public int EnginePort { get; set; } = 4747;
+    /// <summary>
+    /// İSTEĞE BAĞLI: Engine farklı bir node'daysa (ör. rim node) onun FQDN'i. Boşsa Host kullanılır.
+    /// </summary>
+    public string? EngineHost { get; set; }
+    public string EffectiveEngineHost => string.IsNullOrWhiteSpace(EngineHost) ? Host : EngineHost!;
 
     /// <summary>QMC'den export edilen client.pfx (private key içerir).</summary>
     public string ClientCertificatePath { get; set; } = "";

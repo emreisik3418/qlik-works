@@ -25,6 +25,7 @@ public sealed class CleanupRunner
     private readonly SheetDeleter _deleter;
     private readonly ReportWriter _reportWriter;
     private readonly Func<string?> _readConfirmation;
+    private readonly Func<CancellationToken, Task<bool>> _checkEngine;
     private readonly ILogger _log = Log.ForContext<CleanupRunner>();
 
     public CleanupRunner(
@@ -33,7 +34,8 @@ public sealed class CleanupRunner
         PreflightService preflight,
         SheetDeleter deleter,
         ReportWriter reportWriter,
-        Func<string?>? readConfirmation = null)
+        Func<string?>? readConfirmation = null,
+        Func<CancellationToken, Task<bool>>? checkEngine = null)
     {
         _settings = settings;
         _reader = reader;
@@ -41,6 +43,8 @@ public sealed class CleanupRunner
         _deleter = deleter;
         _reportWriter = reportWriter;
         _readConfirmation = readConfirmation ?? Console.ReadLine;
+        _checkEngine = checkEngine ?? (t => Qlik.PortProbe.CanConnectAsync(
+            settings.Qlik.EffectiveEngineHost, settings.Qlik.EnginePort, TimeSpan.FromSeconds(10), t));
     }
 
     public async Task<RunOutcome> RunAsync(RunOptions options, CancellationToken ct)
@@ -68,6 +72,29 @@ public sealed class CleanupRunner
             Console.WriteLine(SummaryPrinter.BuildPreflightSummary(rows, options.Execute, _settings.Processing.AllowCommunitySheetDelete));
 
             var toDelete = rows.Count(r => r.IsActionable);
+
+            // Silinecek her satır Engine'e ihtiyaç duyar (A: DestroyObject, B/C: JSON yedek).
+            // Port kapalıysa her owner için tek tek denemek yerine en başta dur.
+            var engineReachable = toDelete == 0 || await _checkEngine(ct);
+            if (!engineReachable)
+            {
+                var target = $"{_settings.Qlik.EffectiveEngineHost}:{_settings.Qlik.EnginePort}";
+                _log.Error("Engine API'ye erişilemiyor ({Target}). Yedek alınamayacağı için hiçbir sheet silinemez. " +
+                           "Bu makineden portun açık olduğunu kontrol edin (PowerShell: Test-NetConnection {Host} -Port {Port}) " +
+                           "veya Engine başka bir node'daysa Qlik:EngineHost ayarını verin.",
+                    target, _settings.Qlik.EffectiveEngineHost, _settings.Qlik.EnginePort);
+
+                foreach (var r in rows.Where(r => r.IsActionable))
+                    r.SetResult(options.Execute ? RowStatus.Error : RowStatus.WouldDelete,
+                        $"Engine API'ye erişilemiyor ({target}); " +
+                        (options.Execute ? "yedek alınamayacağı için silinmedi" : "execute modunda silinemez"));
+
+                if (options.Execute)
+                {
+                    outcome = RunOutcome.Fatal;
+                    return outcome;
+                }
+            }
 
             if (!options.Execute)
             {

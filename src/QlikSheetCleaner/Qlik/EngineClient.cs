@@ -38,7 +38,7 @@ public sealed class EngineClient
         var path = _settings.UseIsolatedEngineSession
             ? $"/app/{appId}/identity/{Guid.NewGuid():N}"
             : $"/app/{appId}";
-        var uri = new Uri($"wss://{_settings.Host}:{_settings.EnginePort}{path}");
+        var uri = new Uri($"wss://{_settings.EffectiveEngineHost}:{_settings.EnginePort}{path}");
 
         var socket = new ClientWebSocket();
         socket.Options.ClientCertificates.Add(_certificates.ClientCertificate);
