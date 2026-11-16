@@ -13,7 +13,6 @@ public sealed class AppSettings
         var errors = new List<string>();
         if (string.IsNullOrWhiteSpace(Qlik.Host)) errors.Add("Qlik:Host boş olamaz.");
         if (string.IsNullOrWhiteSpace(Qlik.ClientCertificatePath)) errors.Add("Qlik:ClientCertificatePath boş olamaz.");
-        if (string.IsNullOrWhiteSpace(Qlik.RootCertificatePath)) errors.Add("Qlik:RootCertificatePath boş olamaz.");
         if (string.IsNullOrWhiteSpace(Qlik.UserDirectory) || string.IsNullOrWhiteSpace(Qlik.UserId))
             errors.Add("Qlik:UserDirectory ve Qlik:UserId boş olamaz.");
         if (string.IsNullOrWhiteSpace(Excel.SheetName)) errors.Add("Excel:SheetName boş olamaz.");
@@ -39,8 +38,16 @@ public sealed class QlikSettings
     public string ClientCertificatePath { get; set; } = "";
     /// <summary>pfx parolası. Tercihen ortam değişkeni ile verin: QSC_Qlik__ClientCertificatePassword</summary>
     public string? ClientCertificatePassword { get; set; }
-    /// <summary>QMC'den export edilen root.cer (sunucu sertifikasını doğrulamak için).</summary>
-    public string RootCertificatePath { get; set; } = "";
+    /// <summary>
+    /// İSTEĞE BAĞLI: QMC'den export edilen root.cer. Boş bırakılırsa sunucu sertifikası Windows deposu ve
+    /// client.pfx içindeki CA sertifikalarıyla doğrulanır.
+    /// </summary>
+    public string? RootCertificatePath { get; set; }
+    /// <summary>
+    /// true ise sunucu sertifikası hiç doğrulanmaz (yalnızca client.pfx ile çalışan eski script'lerle aynı davranış).
+    /// Güvensizdir; yalnızca güvenilir iç ağda ve diğer yöntemler mümkün değilse kullanın. Varsayılan false.
+    /// </summary>
+    public bool AcceptAnyServerCertificate { get; set; } = false;
     /// <summary>Sunucu sertifikasındaki ad, Host ile eşleşmezse yine de kabul et (zincir yine root.cer ile doğrulanır).</summary>
     public bool AllowCertificateNameMismatch { get; set; } = false;
 

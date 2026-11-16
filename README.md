@@ -94,8 +94,9 @@ qlik-works/
     "QrsPort": 4242, "EnginePort": 4747,
     "ClientCertificatePath": "C:\\QlikCerts\\client.pfx",
     "ClientCertificatePassword": "",          // tercihen ortam değişkeni: QSC_Qlik__ClientCertificatePassword
-    "RootCertificatePath": "C:\\QlikCerts\\root.cer",
-    "AllowCertificateNameMismatch": false,    // true: ad uyuşmazlığına izin verilir, zincir yine root.cer ile doğrulanır
+    "RootCertificatePath": "",                // İSTEĞE BAĞLI; boşsa Windows deposu + pfx içindeki CA kullanılır
+    "AllowCertificateNameMismatch": false,    // true: ad uyuşmazlığına izin verilir, zincir yine doğrulanır
+    "AcceptAnyServerCertificate": false,      // true: sunucu sertifikası hiç doğrulanmaz (güvensiz, bkz. §6.1)
     "UserDirectory": "INTERNAL", "UserId": "sa_api",
     "RequestTimeoutSeconds": 120, "ExportTimeoutSeconds": 3600, "EngineRequestTimeoutSeconds": 600,
     "ReadRetryCount": 3, "ReadRetryBaseDelaySeconds": 2,
@@ -137,7 +138,12 @@ Ayrıca senaryo × durum tablosunu içeren bir `CleanupSummary` sayfası eklenir
 1. QMC → **Certificates** → *Add machine name*: aracı çalıştıracak makinenin adı.
 2. *Certificate password*: güçlü bir parola belirleyin. **Include secret key**: ✔. *Export file format*: **Windows format (.pfx)**.
 3. Sunucuda `C:\ProgramData\Qlik\Sense\Repository\Exported Certificates\<makine adı>\` klasöründe `client.pfx`, `root.cer` ve `server.pfx` oluşur.
-4. Aracı çalıştıracak makineye yalnızca `client.pfx` ve `root.cer` dosyalarını kopyalayın, örneğin `C:\QlikCerts\`. NTFS izinlerini aracı çalıştıran servis hesabıyla sınırlayın. **client.pfx sunucuda tam yetki verir** (bkz. Riskler).
+4. Aracı çalıştıracak makineye `client.pfx` dosyasını kopyalayın, örneğin `C:\QlikCerts\`. NTFS izinlerini aracı çalıştıran servis hesabıyla sınırlayın. **client.pfx sunucuda tam yetki verir** (bkz. Riskler).
+   `root.cer` **isteğe bağlıdır.** Araç sunucu sertifikasını sırasıyla şu kaynaklarla doğrular:
+   1. Windows sertifika deposu: Qlik CA makinede "Trusted Root Certification Authorities" altında kuruluysa ek ayar gerekmez.
+   2. `RootCertificatePath`: verilirse bu dosya kullanılır. Verilip dosya yoksa araç açık bir hatayla durur.
+   3. `client.pfx` içinde gelen CA sertifikaları (pfx zinciri içeriyorsa).
+   4. Hiçbiri yoksa bağlantı reddedilir ve logda çözüm önerisi yazar. Bu durumda `"AcceptAnyServerCertificate": true` ile sunucu sertifikası doğrulanmadan kabul edilebilir. Bu, yalnızca pfx ile çalışan eski script'lerin davranışıdır; sunucu kimliği kontrol edilmez, bu yüzden yalnızca güvenilir iç ağda kullanın.
 5. Bu makineden central node'un 4242 ve 4747 portlarına erişilebilmeli; firewall'u kontrol edin.
 
 ### 6.2 Servis hesabı
