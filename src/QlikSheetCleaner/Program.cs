@@ -93,9 +93,11 @@ public static class Program
 
             var outputPath = output?.FullName ?? ReportWriter.DefaultOutputPath(input.FullName, execute);
 
-            Log.Information("QlikSheetCleaner başladı. Mod={Mode}, Girdi={Input}, Çıktı={Output}, Sunucu={Host}, Kullanıcı={Dir}\\{User}",
-                execute ? "EXECUTE" : "DRY-RUN", input.FullName, outputPath, settings.Qlik.Host,
+            Log.Information("QlikSheetCleaner başladı. Mod={Mode}, Girdi={Input}, Çıktı={Output}, Kullanıcı={Dir}\\{User}",
+                execute ? "EXECUTE" : "DRY-RUN", input.FullName, outputPath,
                 settings.Qlik.UserDirectory, settings.Qlik.UserId);
+            Log.Information("QRS: {QrsHost}:{QrsPort} | Engine: {EngineHost}:{EnginePort}",
+                settings.Qlik.Host, settings.Qlik.QrsPort, settings.Qlik.EffectiveEngineHost, settings.Qlik.EnginePort);
 
             using var certificates = new CertificateProvider(settings.Qlik);
             using var qrs = new QrsClient(settings.Qlik, certificates);

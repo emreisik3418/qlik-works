@@ -71,6 +71,7 @@ public sealed class BackupService
             ["backupFormatVersion"] = SheetBackupFormatVersion,
             ["createdAt"] = DateTimeOffset.Now.ToString("O"),
             ["server"] = _qlik.Host,
+            ["engineHost"] = _qlik.EffectiveEngineHost,
             ["appId"] = app.Id.ToString("D"),
             ["appName"] = app.Name,
             ["engineObjectId"] = engineId,
