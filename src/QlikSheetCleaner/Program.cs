@@ -108,7 +108,8 @@ public static class Program
             var deleter = new SheetDeleter(
             [
                 new EngineSheetDeletionStrategy(engine, backup, settings.Qlik),
-                new QrsSheetDeletionStrategy(qrs, engine, backup, settings.Qlik.BackupOpenWithoutData)
+                new QrsSheetDeletionStrategy(qrs, engine, backup, settings.Qlik.BackupOpenWithoutData,
+                    settings.Qlik.BackupFallbackToServiceAccount)
             ]);
 
             var runner = new CleanupRunner(

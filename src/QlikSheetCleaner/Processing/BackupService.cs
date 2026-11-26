@@ -72,6 +72,7 @@ public sealed class BackupService
             ["createdAt"] = DateTimeOffset.Now.ToString("O"),
             ["server"] = _qlik.Host,
             ["engineHost"] = _qlik.EffectiveEngineHost,
+            ["backupTakenAs"] = session.Identity.ToString(),
             ["appId"] = app.Id.ToString("D"),
             ["appName"] = app.Name,
             ["engineObjectId"] = engineId,

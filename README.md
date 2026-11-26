@@ -103,6 +103,7 @@ qlik-works/
     "ReadRetryCount": 3, "ReadRetryBaseDelaySeconds": 2,
     "ScenarioAEngineIdentity": "AppOwner",    // AppOwner | ServiceAccount
     "BackupOpenWithoutData": true,            // yalnızca B/C yedek oturumları
+    "BackupFallbackToServiceAccount": true,   // owner adına app açılamazsa (403) yedeği servis hesabıyla dene
     "UseIsolatedEngineSession": true
   },
   "Excel":      { "SheetName": "Sheet1", "AppIdColumn": "AppId", "SheetIdColumn": "SheetId", "HeaderSearchRows": 20 },
@@ -207,6 +208,7 @@ $env:QSC_Processing__AllowCommunitySheetDelete="true"
 - Sertifika güveni, **client.pfx'e sahip olan herkesin** `X-Qlik-User` ile istediği kullanıcı olabilmesi demektir. Bu, sa_api'ye özel bir "taklit yetkisi" değildir: **yetkinin kendisi sertifikadır**. client.pfx'i ve parolasını gizli bilgi gibi saklayın: kısıtlı NTFS izinleri, ortam değişkeni veya vault, mümkünse ayrı bir jump host.
 - Taklit edilen oturumda **owner'ın kendi security rule'ları** geçerlidir. Owner'ın app'in stream'ine *read* erişimi olmalıdır. Kullanıcı silinmişse, pasif yapılmışsa veya stream erişimini kaybetmişse `OpenDoc` başarısız olur; o satır "yedek alınamadı" gerekçesiyle `Error` olur ve **silinmez**. Bu durumda QMC'den owner'ı değiştirip yeniden çalıştırabilir ya da sheet'i elle yedekleyebilirsiniz.
 - 4747 portuna doğrudan Engine bağlantıları proxy kullanmadığı için **lisans tüketmez**. Yine de Engine loglarında o kullanıcının oturumu olarak görünür; denetim ekibinizi bilgilendirin.
+- Owner adına app açılamazsa (ör. `Engine hatası 403: Forbidden`; kullanıcı pasif/silinmiş ya da stream erişimini kaybetmiş) ve `BackupFallbackToServiceAccount=true` ise, yedek o app için açılan tek bir **servis hesabı** oturumuyla denenir. Bu yalnızca okumadır. Engine kişisel sheet'i servis hesabına göstermezse satır `Error` kalır ve **silinmez**. Yedek servis hesabıyla alındıysa rapordaki `Reason` kolonunda ve JSON'daki `backupTakenAs` alanında görünür.
 - QRS çağrıları (DELETE/unpublish/export) `sa_api` olarak çalışır; bu hesabın RootAdmin veya eşdeğer yetkilere sahip olması gerekir.
 
 ### 8.3 Silinen sheet'e referans veren bookmark ve story'ler

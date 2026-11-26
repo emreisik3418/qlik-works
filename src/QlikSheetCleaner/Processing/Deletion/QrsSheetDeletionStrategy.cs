@@ -15,14 +15,17 @@ public sealed class QrsSheetDeletionStrategy : ISheetDeletionStrategy
     private readonly EngineClient _engine;
     private readonly BackupService _backup;
     private readonly bool _backupWithoutData;
+    private readonly bool _fallbackToServiceAccount;
     private readonly ILogger _log = Log.ForContext<QrsSheetDeletionStrategy>();
 
-    public QrsSheetDeletionStrategy(QrsClient qrs, EngineClient engine, BackupService backup, bool backupWithoutData)
+    public QrsSheetDeletionStrategy(QrsClient qrs, EngineClient engine, BackupService backup, bool backupWithoutData,
+        bool fallbackToServiceAccount = true)
     {
         _qrs = qrs;
         _engine = engine;
         _backup = backup;
         _backupWithoutData = backupWithoutData;
+        _fallbackToServiceAccount = fallbackToServiceAccount;
     }
 
     public string Name => "QRS (Senaryo B/C)";
@@ -38,48 +41,107 @@ public sealed class QrsSheetDeletionStrategy : ISheetDeletionStrategy
             return;
         }
 
-        // 1) Yedek: her owner için tek Engine oturumu (salt okuma)
+        // 1) Yedek: her owner için tek Engine oturumu (salt okuma).
+        //    Owner adına app açılamazsa (ör. 403 - kullanıcı pasif / stream erişimi yok) ve izin verildiyse
+        //    servis hesabıyla açılan TEK bir oturumla denenir. Servis hesabı kişisel sheet'i göremezse satır Error kalır.
         var backedUp = new List<SheetRow>();
-        foreach (var group in rows.GroupBy(r => r.Owner!, OwnerComparer.Instance))
+        EngineSession? serviceSession = null;
+        Exception? serviceOpenError = null;
+        var serviceTried = false;
+
+        try
         {
-            if (ct.IsCancellationRequested) return;
-            var owner = group.Key;
+            foreach (var group in rows.GroupBy(r => r.Owner!, OwnerComparer.Instance))
+            {
+                if (ct.IsCancellationRequested) return;
+                var owner = group.Key;
 
-            EngineSession session;
-            try
-            {
-                session = await _engine.OpenAppAsync(app.Id, owner, _backupWithoutData, ct);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _log.Error(ex, "Yedek için app {AppId} owner {Owner} adına açılamadı", app.Id, owner);
-                foreach (var r in group)
-                    r.SetResult(RowStatus.Error, $"Yedek alınamadı: app'e owner ({owner}) adına bağlanılamadı: {ex.Message}");
-                continue;
-            }
-
-            await using (session)
-            {
-                foreach (var row in group)
+                EngineSession? ownerSession = null;
+                Exception? ownerError = null;
+                try
                 {
-                    if (ct.IsCancellationRequested) break;
-                    try
+                    ownerSession = await _engine.OpenAppAsync(app.Id, owner, _backupWithoutData, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    ownerError = ex;
+                    _log.Warning("Yedek için app {AppId} owner {Owner} adına açılamadı: {Error}", app.Id, owner, ex.Message);
+                }
+
+                var session = ownerSession;
+                string? ownerFailureNote = null;
+
+                if (session is null)
+                {
+                    ownerFailureNote = $"owner ({owner}) adına bağlanılamadı: {ownerError!.Message}";
+
+                    if (!CanFallBackToServiceAccount(owner, ownerError))
                     {
-                        row.BackupPath = await _backup.BackupSheetAsync(session, app, row, ct);
-                        backedUp.Add(row);
+                        foreach (var r in group)
+                            r.SetResult(RowStatus.Error, $"Yedek alınamadı: app'e {ownerFailureNote}");
+                        continue;
                     }
-                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+
+                    if (!serviceTried)
                     {
-                        break;
+                        serviceTried = true;
+                        try
+                        {
+                            _log.Information("App {AppId}: yedek servis hesabı ({Service}) ile denenecek", app.Id, _engine.ServiceAccount);
+                            serviceSession = await _engine.OpenAppAsync(app.Id, _engine.ServiceAccount, _backupWithoutData, ct);
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            serviceOpenError = ex;
+                            _log.Error(ex, "App {AppId} servis hesabıyla da açılamadı", app.Id);
+                        }
                     }
-                    catch (Exception ex)
+
+                    if (serviceSession is null)
                     {
-                        _log.Error(ex, "Sheet yedeği alınamadı: {Row}", row);
-                        row.SetResult(RowStatus.Error, $"Yedek alınamadı (JSON): {ex.Message}");
+                        foreach (var r in group)
+                            r.SetResult(RowStatus.Error,
+                                $"Yedek alınamadı: {ownerFailureNote}; servis hesabı ({_engine.ServiceAccount}) ile de bağlanılamadı: {serviceOpenError?.Message}");
+                        continue;
+                    }
+
+                    session = serviceSession;
+                }
+
+                try
+                {
+                    foreach (var row in group)
+                    {
+                        if (ct.IsCancellationRequested) break;
+                        try
+                        {
+                            row.BackupPath = await _backup.BackupSheetAsync(session, app, row, ct);
+                            row.BackupTakenAs = session.Identity;
+                            backedUp.Add(row);
+                        }
+                        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                        {
+                            break;
+                        }
+                        catch (Exception ex)
+                        {
+                            _log.Error(ex, "Sheet yedeği alınamadı ({User}): {Row}", session.Identity, row);
+                            row.SetResult(RowStatus.Error, ownerFailureNote is null
+                                ? $"Yedek alınamadı (JSON): {ex.Message}"
+                                : $"Yedek alınamadı: {ownerFailureNote}; servis hesabı ({session.Identity}) ile: {ex.Message}");
+                        }
                     }
                 }
+                finally
+                {
+                    // Owner oturumu silmeden ÖNCE kapatılır; servis oturumu app sonunda kapanır.
+                    if (ownerSession is not null) await ownerSession.DisposeAsync();
+                }
             }
-            // Oturum silmeden ÖNCE kapatılır.
+        }
+        finally
+        {
+            if (serviceSession is not null) await serviceSession.DisposeAsync();
         }
 
         // 2) Silme (retry yok)
@@ -102,6 +164,17 @@ public sealed class QrsSheetDeletionStrategy : ISheetDeletionStrategy
         }
     }
 
+    /// <summary>
+    /// Yalnızca yetki/erişim kaynaklı hatalarda servis hesabına geçilir. Ağ hatası, zaman aşımı gibi
+    /// durumlarda servis hesabı da başarısız olacağı için denenmez.
+    /// </summary>
+    private bool CanFallBackToServiceAccount(QlikIdentity owner, Exception? error)
+    {
+        if (!_fallbackToServiceAccount) return false;
+        if (owner.Matches(_engine.ServiceAccount)) return false;
+        return error is EngineException or UnauthorizedAccessException or InvalidOperationException;
+    }
+
     private async Task DeleteRowAsync(SheetRow row, CancellationToken ct)
     {
         var id = row.QrsObjectId ?? throw new InvalidOperationException("QRS object id yok");
@@ -121,9 +194,12 @@ public sealed class QrsSheetDeletionStrategy : ISheetDeletionStrategy
         }
 
         await _qrs.DeleteAppObjectAsync(id, ct);
-        row.SetResult(RowStatus.Deleted, row.Action == DeleteAction.QrsUnpublishThenDelete
+        var via = row.BackupTakenAs is { } who && row.Owner is { } own && !who.Matches(own)
+            ? $" (yedek servis hesabıyla alındı: {who})"
+            : "";
+        row.SetResult(RowStatus.Deleted, (row.Action == DeleteAction.QrsUnpublishThenDelete
             ? "QRS unpublish + DELETE"
-            : "QRS DELETE");
+            : "QRS DELETE") + via);
     }
 
     /// <summary>

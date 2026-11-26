@@ -65,6 +65,8 @@ public sealed class SheetRow
     public Guid? QrsObjectId { get; set; }
     public string? EngineObjectId { get; set; }
     public QlikIdentity? Owner { get; set; }
+    /// <summary>JSON yedeğin hangi kimlikle alındığı (owner veya servis hesabı).</summary>
+    public QlikIdentity? BackupTakenAs { get; set; }
 
     public bool IsActionable =>
         Status == RowStatus.WouldDelete &&

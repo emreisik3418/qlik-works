@@ -73,6 +73,12 @@ public sealed class QlikSettings
     /// <summary>Sheet JSON yedeği için app'i veri yüklemeden (qNoData) aç. Senaryo A oturumunda ASLA kullanılmaz.</summary>
     public bool BackupOpenWithoutData { get; set; } = true;
 
+    /// <summary>
+    /// B/C yedeğinde owner adına app açılamazsa (ör. 403: kullanıcı pasif, stream erişimi yok) yedeği servis hesabıyla dene.
+    /// Salt okumadır; servis hesabı kişisel sheet'i göremezse satır Error kalır ve silinmez. Varsayılan true.
+    /// </summary>
+    public bool BackupFallbackToServiceAccount { get; set; } = true;
+
     /// <summary>Her Engine bağlantısı için ayrı oturum (/identity/{guid}) aç; kullanıcıların açık oturumlarıyla paylaşma.</summary>
     public bool UseIsolatedEngineSession { get; set; } = true;
 }
