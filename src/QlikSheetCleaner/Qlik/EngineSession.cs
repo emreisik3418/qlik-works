@@ -103,6 +103,19 @@ public sealed class EngineSession : IAsyncDisposable
         return result.GetProperty("qPropEntry").Clone();
     }
 
+    /// <summary>Doc.CreateObject → yeni nesnenin handle'ı. Retry YOK.</summary>
+    public async Task<int> CreateObjectAsync(JsonNode properties, CancellationToken ct)
+    {
+        var result = await InvokeAsync(AppHandle, "CreateObject", new JsonObject { ["qProp"] = properties.DeepClone() }, ct);
+        return result.GetProperty("qReturn").GetProperty("qHandle").GetInt32();
+    }
+
+    /// <summary>GenericObject.SetFullPropertyTree (alt nesneler dahil). Retry YOK.</summary>
+    public async Task SetFullPropertyTreeAsync(int objectHandle, JsonNode propEntry, CancellationToken ct)
+    {
+        await InvokeAsync(objectHandle, "SetFullPropertyTree", new JsonObject { ["qPropEntry"] = propEntry.DeepClone() }, ct);
+    }
+
     /// <summary>Doc.DestroyObject → qSuccess. Çocuk nesneleri de kaldırır. Retry YOK.</summary>
     public async Task<bool> DestroyObjectAsync(string objectId, CancellationToken ct)
     {

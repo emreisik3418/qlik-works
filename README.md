@@ -60,6 +60,11 @@ qlik-works/
 │   │   ├── QrsClient.cs                    # QRS + Xrfkey
 │   │   ├── EngineClient.cs                 # wss://host:4747 bağlantısı, OpenDoc
 │   │   └── EngineSession.cs                # JSON-RPC: GetObject, GetFullPropertyTree, DestroyObject, DoSave
+│   ├── Restore/
+│   │   ├── RestoreItem.cs                  # geri yüklenecek sheet + sonuç
+│   │   ├── RestoreInputReader.cs           # JSON dosyası / klasör / silme raporu okuma
+│   │   ├── RestoreService.cs               # QRS ön kontrol, Engine CreateObject + SetFullPropertyTree, sahip/publish düzeltme
+│   │   └── RestoreRunner.cs                # akış, onay, rapor
 │   └── Processing/
 │       ├── AppWorkItem.cs
 │       ├── SheetClassifier.cs              # A/B/C/D ataması (saf mantık)
@@ -229,28 +234,40 @@ $env:QSC_Processing__AllowCommunitySheetDelete="true"
 - **Çok node'lu kurulum:** central node'u (QRS master'ın çalıştığı node) kullanın. Engine bağlantılarında app, bağlandığınız node'da açılır.
 - **Paralellik > 1:** Engine RAM'i ve QRS üzerindeki yükü artırır. Büyük listelerde bile 2–4 arası değerler önerilir.
 
-## 9. JSON yedekten geri yükleme (Senaryo B/C)
+## 9. JSON yedekten geri yükleme (`restore` komutu, Senaryo B/C)
 
-Örnek yedek dosyası yapısı:
-```json
-{
-  "backupFormatVersion": 1,
-  "appId": "…", "engineObjectId": "…", "qrsObjectId": "…",
-  "title": "…", "owner": { "userDirectory": "CORP", "userId": "user2" },
-  "published": false, "approved": false, "scenario": "B",
-  "propertyTree": { "qProperty": { "qInfo": { "qId": "…", "qType": "sheet" }, … }, "qChildren": [ … ] }
-}
+Silinen kişisel (B) ve community (C) sheet'ler, araçtaki `restore` alt komutuyla JSON yedeklerinden geri yüklenir. Silme ile aynı güvenlik kuralları geçerlidir: varsayılan mod **DRY-RUN**, gerçek işlem için `--execute` ve `EVET` onayı (`--yes` ile atlanabilir), sonuç raporu.
+
+```powershell
+# Silme raporundaki silinmiş satırları geri yükle (DRY-RUN)
+.\QlikSheetCleaner.exe restore -i D:\work\sheets_to_delete_result_execute_20261118_160546.xlsx
+
+# Gerçek geri yükleme
+.\QlikSheetCleaner.exe restore -i D:\work\sheets_to_delete_result_execute_20261118_160546.xlsx --execute
+
+# Tek bir sheet
+.\QlikSheetCleaner.exe restore -i D:\QlikSheetCleanup\backups\<AppId>\<SheetId>.json --execute
+
+# Bir app'in ya da tüm yedek klasörünün tamamı
+.\QlikSheetCleaner.exe restore -i D:\QlikSheetCleanup\backups\<AppId> --execute
 ```
 
-Adımlar (Engine JSON-RPC; aracın kullandığı bağlantı yöntemiyle aynı: sertifika + yedekteki `owner` ile `X-Qlik-User`):
-1. `wss://{host}:4747/app/{appId}` adresine `X-Qlik-User: UserDirectory={owner.userDirectory}; UserId={owner.userId}` header'ıyla bağlanın.
-2. `OpenDoc { qDocName: appId }` → `appHandle`.
-3. Aynı id ile boş bir sheet oluşturun:
-   `CreateObject (handle=appHandle) { qProp: { qInfo: { qId: "<engineObjectId>", qType: "sheet" } } }` → `sheetHandle`
-4. Alt görselleştirmeler dahil tam ağacı yükleyin:
-   `SetFullPropertyTree (handle=sheetHandle) { qPropEntry: <propertyTree> }`
-5. **Yayınlanmış app:** kullanıcının oluşturduğu nesne otomatik olarak o kullanıcının *kişisel* sheet'i olur ve repository'ye yazılır. **DoSave çağırmayın** (yayınlanmış app kaydedilemez).
-   C sheet'iyse: `Publish (handle=sheetHandle)` ile yeniden community yapın.
-6. Hub'da owner olarak oturum açıp sheet'in "My sheets" altında olduğunu kontrol edin.
+**Girdi seçenekleri:**
+- **Silme raporu (`*_result_execute_*.xlsx`):** yalnızca `Status = Deleted` ve `BackupPath` dolu satırlar alınır. Belirli sheet'leri geri almak için raporun bir kopyasında diğer satırları silip o dosyayı verin. `.qvf` yedekli satırlar (Senaryo A) `Skipped` olarak raporlanır; bunlar aşağıdaki gibi elle geri yüklenir.
+- **Tek JSON dosyası** ya da **klasör** (alt klasörler dahil). Aynı sheet için birden fazla yedek varsa en yenisi kullanılır.
+
+**Her sheet için yapılanlar:**
+1. **Ön kontrol (QRS):** app var ve yayınlanmış olmalı. Sheet aynı id ile zaten varsa **dokunulmaz** (`Skipped: Sheet zaten mevcut`).
+2. **Engine:** yedekteki sahibi adına bağlanılır (`X-Qlik-User`). `CreateObject` (aynı `qId`) ve ardından `SetFullPropertyTree` ile sheet tüm görselleştirmeleriyle oluşturulur. Yayınlanmış app olduğu için **DoSave çağrılmaz**; sheet owner'ın kişisel sheet'i olarak kaydedilir.
+3. **Owner adına bağlanılamazsa (ör. 403)** ve `BackupFallbackToServiceAccount=true` ise sheet servis hesabıyla oluşturulur, sonra QRS ile sahibi gerçek owner'a çevrilir (`PUT /qrs/app/object/{id}`). Kullanıcı pasif olsa bile sheet doğru kişiye ait olarak döner.
+4. **QRS:** nesnenin repository'de görünmesi beklenir (en fazla `RestoreSyncTimeoutSeconds`, varsayılan 60 sn). Yedekte `published: true` ise (community sheet) `PUT /qrs/app/object/{id}/publish` ile yeniden paylaşılır.
+
+**Rapor:** girdinin yanında `*_restore_{dryrun|execute}_{zaman}.xlsx` oluşur. Kolonlar: `Source, AppId, AppName, SheetId, SheetTitle, Owner, WasPublished, BackupCreatedAt, Status (WouldRestore/Restored/Skipped/Error), Reason, CreatedAs, ProcessedAt`. `Reason` kolonunda sahibin düzeltilip düzeltilmediği ve publish edilip edilmediği yazar.
+
+**Bilinmesi gerekenler:**
+- Sheet aynı id ile döndüğü için eski linkler (`/sheet/{id}`) ve bookmark'ların "sheet'e git" bağlantısı yeniden çalışır.
+- QRS'teki nesne kaydı yeni bir QRS id alır. Yedekteki `qrsObjectId` yalnızca bilgi amaçlıdır.
+- Sheet'in kullandığı master item'lar silinmediği için bağlantılar korunur. Görsellerin snapshot'ları (`qEmbeddedSnapshotRef`) yedekte yoktur.
+- Geri yükleme Engine'e (4747, `EngineHost`) erişim gerektirir.
 
 > Senaryo A (Work app) sheet'i `.qvf`'ten geri yüklenir: QMC → Apps → Import ya da `POST /qrs/app/upload`. Import **yeni bir app id** oluşturur. Ardından ya sheet'i Engine ile kopyalayın (`GetFullPropertyTree` → orijinal app'te `CreateObject` + `SetFullPropertyTree` + `DoSave`) ya da app'i `PUT /qrs/app/{newId}/replace?app={origId}` ile değiştirin.

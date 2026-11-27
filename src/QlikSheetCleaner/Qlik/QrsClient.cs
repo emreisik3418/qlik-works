@@ -108,6 +108,46 @@ public sealed class QrsClient : IDisposable
         _log.Information("QRS ile silindi: app.object {ObjectId}", objectId);
     }
 
+    /// <summary>GET /qrs/user?filter=userDirectory eq '..' and userId eq '..'. Bulunamazsa null.</summary>
+    public async Task<QrsUser?> FindUserAsync(string userDirectory, string userId, CancellationToken ct)
+    {
+        var filter = $"userDirectory eq '{userDirectory.Replace("'", "''")}' and userId eq '{userId.Replace("'", "''")}'";
+        var list = await GetJsonAsync<List<QrsUser>>("/qrs/user", $"filter={Uri.EscapeDataString(filter)}", allowNotFound: false, ct);
+        return list?.FirstOrDefault();
+    }
+
+    /// <summary>PUT /qrs/app/object/{id}/publish — retry yok.</summary>
+    public async Task PublishAppObjectAsync(Guid objectId, CancellationToken ct)
+    {
+        using var request = CreateRequest(HttpMethod.Put, $"/qrs/app/object/{objectId}/publish", null);
+        request.Content = new StringContent("", System.Text.Encoding.UTF8, "application/json");
+        using var response = await SendOnceAsync(request, _settings.RequestTimeoutSeconds, ct);
+        await EnsureSuccessAsync(response, $"PUT publish {objectId}", ct);
+        _log.Information("Publish edildi: app.object {ObjectId}", objectId);
+    }
+
+    /// <summary>
+    /// Nesnenin sahibini değiştirir: GET /qrs/app/object/{id} → owner alanı değiştirilir → PUT (modifiedDate korunur). Retry yok.
+    /// </summary>
+    public async Task ChangeAppObjectOwnerAsync(Guid objectId, Guid newOwnerUserId, CancellationToken ct)
+    {
+        var node = await _readPipeline.ExecuteAsync(async token =>
+        {
+            using var get = CreateRequest(HttpMethod.Get, $"/qrs/app/object/{objectId}", null);
+            using var resp = await SendOnceAsync(get, _settings.RequestTimeoutSeconds, token);
+            await EnsureSuccessAsync(resp, $"GET app.object {objectId}", token);
+            return System.Text.Json.Nodes.JsonNode.Parse(await resp.Content.ReadAsStringAsync(token))!;
+        }, ct);
+
+        node["owner"] = new System.Text.Json.Nodes.JsonObject { ["id"] = newOwnerUserId.ToString() };
+
+        using var put = CreateRequest(HttpMethod.Put, $"/qrs/app/object/{objectId}", null);
+        put.Content = new StringContent(node.ToJsonString(), System.Text.Encoding.UTF8, "application/json");
+        using var response = await SendOnceAsync(put, _settings.RequestTimeoutSeconds, ct);
+        await EnsureSuccessAsync(response, $"PUT app.object {objectId} (owner)", ct);
+        _log.Information("Sahip değiştirildi: app.object {ObjectId} → user {UserId}", objectId, newOwnerUserId);
+    }
+
     // ---------------------------------------------------------------- export (.qvf yedek)
 
     /// <summary>

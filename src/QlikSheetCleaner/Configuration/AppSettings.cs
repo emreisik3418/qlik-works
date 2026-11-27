@@ -111,6 +111,9 @@ public sealed class ProcessingSettings
 
     /// <summary>Excel'deki SheetId neyle eşleşsin: Auto (önce engineObjectId, sonra QRS id), EngineObjectId, QrsId.</summary>
     public SheetIdMatchMode SheetIdMatch { get; set; } = SheetIdMatchMode.Auto;
+
+    /// <summary>restore: Engine'de oluşturulan sheet'in QRS'te görünmesi için beklenecek en uzun süre (sn).</summary>
+    public int RestoreSyncTimeoutSeconds { get; set; } = 60;
 }
 
 public enum SheetIdMatchMode

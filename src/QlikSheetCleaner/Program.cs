@@ -6,6 +6,7 @@ using QlikSheetCleaner.Excel;
 using QlikSheetCleaner.Processing;
 using QlikSheetCleaner.Processing.Deletion;
 using QlikSheetCleaner.Qlik;
+using QlikSheetCleaner.Restore;
 using Serilog;
 using Serilog.Events;
 
@@ -55,6 +56,26 @@ public static class Program
             return await RunAsync(input, output, execute, yes, config, ct);
         });
 
+        // ---- restore alt komutu
+        var rInput = new Option<string>("--input", "-i")
+        {
+            Description = "JSON yedek dosyası, yedek klasörü (alt klasörler dahil) veya silme raporu (*_result_execute_*.xlsx)",
+            Required = true
+        };
+        var rOutput = new Option<FileInfo?>("--output", "-o") { Description = "Geri yükleme raporu (.xlsx)" };
+        var rExecute = new Option<bool>("--execute") { Description = "Gerçekten geri yükle. Verilmezse DRY-RUN." };
+        var rYes = new Option<bool>("--yes", "-y") { Description = "'EVET' onayını atla." };
+        var rConfig = new Option<FileInfo?>("--config", "-c") { Description = "Alternatif appsettings.json yolu" };
+
+        var restore = new Command("restore", "JSON yedeklerden silinmiş sheet'leri geri yükler (yayınlanmış app'ler, Senaryo B/C).")
+        {
+            rInput, rOutput, rExecute, rYes, rConfig
+        };
+        restore.SetAction(async (parseResult, ct) => await RunRestoreAsync(
+            parseResult.GetValue(rInput)!, parseResult.GetValue(rOutput), parseResult.GetValue(rExecute),
+            parseResult.GetValue(rYes), parseResult.GetValue(rConfig), ct));
+        root.Subcommands.Add(restore);
+
         return await root.Parse(args).InvokeAsync();
     }
 
@@ -71,7 +92,7 @@ public static class Program
             return (int)RunOutcome.Fatal;
         }
 
-        ConfigureLogging(settings.Logging, execute);
+        ConfigureLogging(settings.Logging, execute ? "execute" : "dryrun");
 
         // Ctrl+C → nazik iptal (System.CommandLine'ın token'ı ile birleştir)
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -134,6 +155,72 @@ public static class Program
         }
     }
 
+    private static async Task<int> RunRestoreAsync(string input, FileInfo? output, bool execute, bool yes, FileInfo? configFile, CancellationToken ct)
+    {
+        AppSettings settings;
+        try
+        {
+            settings = LoadSettings(configFile);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Yapılandırma hatası: {ex.Message}");
+            return (int)RunOutcome.Fatal;
+        }
+
+        ConfigureLogging(settings.Logging, execute ? "restore-execute" : "restore-dryrun");
+
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Console.CancelKeyPress += (_, e) =>
+        {
+            if (cts.IsCancellationRequested) return;
+            e.Cancel = true;
+            Log.Warning("İptal istendi; devam eden çağrılar tamamlanınca durulacak (zorla çıkmak için tekrar Ctrl+C).");
+            cts.Cancel();
+        };
+
+        try
+        {
+            var fullInput = Path.GetFullPath(input);
+            var outputPath = output?.FullName ?? RestoreRunner.DefaultOutputPath(fullInput, execute);
+
+            Log.Information("Geri yükleme başladı. Mod={Mode}, Girdi={Input}, Çıktı={Output}",
+                execute ? "EXECUTE" : "DRY-RUN", fullInput, outputPath);
+            Log.Information("QRS: {QrsHost}:{QrsPort} | Engine: {EngineHost}:{EnginePort}",
+                settings.Qlik.Host, settings.Qlik.QrsPort, settings.Qlik.EffectiveEngineHost, settings.Qlik.EnginePort);
+
+            using var certificates = new CertificateProvider(settings.Qlik);
+            using var qrs = new QrsClient(settings.Qlik, certificates);
+            var engine = new EngineClient(settings.Qlik, certificates);
+
+            if (execute && !await PortProbe.CanConnectAsync(settings.Qlik.EffectiveEngineHost, settings.Qlik.EnginePort, TimeSpan.FromSeconds(10), cts.Token))
+            {
+                Log.Error("Engine API'ye erişilemiyor ({Host}:{Port}); geri yükleme Engine gerektirir.",
+                    settings.Qlik.EffectiveEngineHost, settings.Qlik.EnginePort);
+                return (int)RunOutcome.Fatal;
+            }
+
+            var runner = new RestoreRunner(
+                settings,
+                new RestoreInputReader(settings.Excel),
+                new RestoreService(qrs, engine, settings.Qlik.BackupFallbackToServiceAccount,
+                    TimeSpan.FromSeconds(settings.Processing.RestoreSyncTimeoutSeconds)));
+
+            var outcome = await runner.RunAsync(new RestoreOptions(fullInput, outputPath, execute, yes), cts.Token);
+            Log.Information("Bitti: {Outcome}", outcome);
+            return (int)outcome;
+        }
+        catch (Exception ex)
+        {
+            Log.Fatal(ex, "Beklenmeyen hata");
+            return (int)RunOutcome.Fatal;
+        }
+        finally
+        {
+            await Log.CloseAndFlushAsync();
+        }
+    }
+
     private static AppSettings LoadSettings(FileInfo? configFile)
     {
         var builder = new ConfigurationBuilder()
@@ -152,12 +239,11 @@ public static class Program
         return settings;
     }
 
-    private static void ConfigureLogging(LoggingSettings logging, bool execute)
+    private static void ConfigureLogging(LoggingSettings logging, string prefix)
     {
         var level = Enum.TryParse<LogEventLevel>(logging.MinimumLevel, ignoreCase: true, out var l) ? l : LogEventLevel.Information;
         var folder = Path.GetFullPath(logging.LogFolder);
         Directory.CreateDirectory(folder);
-        var prefix = execute ? "execute" : "dryrun";
 
         Log.Logger = new LoggerConfiguration()
             .MinimumLevel.Is(level)
