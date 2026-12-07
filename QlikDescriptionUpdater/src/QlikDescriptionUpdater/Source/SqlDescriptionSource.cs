@@ -4,6 +4,7 @@ using System.Globalization;
 using Microsoft.Data.SqlClient;
 using Oracle.ManagedDataAccess.Client;
 using QlikDescriptionUpdater.Configuration;
+using QlikDescriptionUpdater.Credentials;
 using QlikDescriptionUpdater.Processing;
 using Serilog;
 
@@ -20,13 +21,25 @@ public interface IDescriptionSource
 /// </summary>
 public sealed class SqlDescriptionSource : IDescriptionSource
 {
+    /// <summary>Kullanıcı/şifre olarak kabul edilen bağlantı cümlesi anahtarları (Oracle ve SQL Server eş anlamlıları).</summary>
+    private static readonly string[] CredentialKeys = ["User Id", "UserId", "Uid", "User", "Username", "Password", "Pwd"];
+
     private readonly SourceSettings _settings;
+    private readonly ICredentialProvider? _credentials;
     private readonly ILogger _log = Log.ForContext<SqlDescriptionSource>();
 
-    public SqlDescriptionSource(SourceSettings settings) => _settings = settings;
+    /// <param name="credentials">Sbox modunda kullanıcı/şifre sağlayıcı; ConnectionString modunda null.</param>
+    public SqlDescriptionSource(SourceSettings settings, ICredentialProvider? credentials)
+    {
+        _settings = settings;
+        _credentials = credentials;
+        if (settings.CredentialSource == DbCredentialSource.Sbox && credentials is null)
+            throw new ArgumentNullException(nameof(credentials), "Sbox modunda kimlik sağlayıcı gerekli.");
+    }
 
     public string Describe() =>
-        $"{_settings.Provider} ({(string.IsNullOrWhiteSpace(_settings.QueryFile) ? "appsettings Query" : AppPaths.Resolve(_settings.QueryFile))})";
+        $"{_settings.Provider}, kimlik={_settings.CredentialSource} " +
+        $"({(string.IsNullOrWhiteSpace(_settings.QueryFile) ? "appsettings Query" : AppPaths.Resolve(_settings.QueryFile))})";
 
     public async Task<IReadOnlyList<SourceRecord>> ReadAsync(CancellationToken ct)
     {
@@ -105,12 +118,39 @@ public sealed class SqlDescriptionSource : IDescriptionSource
         return s;
     }
 
+    /// <summary>
+    /// Bağlantı cümlesine Sbox'tan gelen kullanıcı/şifreyi ekler (saf, test edilebilir). Sbox modunda ayardaki
+    /// bağlantı cümlesi kullanıcı/şifre içeremez; iki kaynağın karışması engellenir.
+    /// </summary>
+    internal static string BuildConnectionString(string baseConnectionString, Credential? credential)
+    {
+        if (credential is null) return baseConnectionString;
+
+        var builder = new DbConnectionStringBuilder { ConnectionString = baseConnectionString };
+        var present = CredentialKeys.Where(builder.ContainsKey).ToList();
+        if (present.Count > 0)
+            throw new InvalidOperationException(
+                $"Source:CredentialSource=Sbox iken Source:ConnectionString kullanıcı/şifre içeremez (bulunan: {string.Join(", ", present)}).");
+
+        builder["User Id"] = credential.Username;
+        builder["Password"] = credential.Password;
+        return builder.ConnectionString;
+    }
+
     private async Task<DbConnection> OpenAsync(CancellationToken ct)
     {
+        Credential? credential = null;
+        if (_settings.CredentialSource == DbCredentialSource.Sbox)
+        {
+            credential = await _credentials!.GetAsync(ct);
+            _log.Information("Veritabanı kimlik bilgisi Sbox'tan alındı.");
+        }
+
+        var connectionString = BuildConnectionString(_settings.ConnectionString, credential);
         DbConnection connection = _settings.Provider switch
         {
-            DbProvider.Oracle => new OracleConnection(_settings.ConnectionString),
-            DbProvider.SqlServer => new SqlConnection(_settings.ConnectionString),
+            DbProvider.Oracle => new OracleConnection(connectionString),
+            DbProvider.SqlServer => new SqlConnection(connectionString),
             _ => throw new NotSupportedException($"Desteklenmeyen veritabanı: {_settings.Provider}")
         };
         try

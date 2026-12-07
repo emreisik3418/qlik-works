@@ -6,7 +6,7 @@ Varsayılan mod **DRY-RUN**'dır; hiçbir şey değişmez. Periyodik çalıştı
 
 ## 1. Nasıl çalışır
 
-1. **Sorgu:** `Source` ayarındaki sorgu (Oracle veya SQL Server) çalıştırılır. Sorgu her app için `APP_ID` + `DESCRIPTION` döndürür; **doğru olan her zaman sorgudaki değerdir.**
+1. **Sorgu:** veritabanı kullanıcı/şifresi **Sbox**'tan alınır ve `Source` ayarındaki sorgu (Oracle veya SQL Server) çalıştırılır. Sorgu her app için `APP_ID` + `DESCRIPTION` döndürür; **doğru olan her zaman sorgudaki değerdir.**
 2. **Doğrulama:** geçersiz GUID, boş açıklama, tekrar eden ve çelişen kayıtlar ayıklanır.
 3. **Karşılaştırma (QRS GET `/qrs/app/{id}`):** Qlik'teki mevcut açıklama sorgudakiyle karşılaştırılır.
    - Aynıysa → `Unchanged`, hiçbir şey yazılmaz. Satır sonu farkları (`\r\n`/`\n`) ve baş/son boşluklar önemsenmez.
@@ -20,6 +20,7 @@ Uygulama **idempotent**'tir: her periyotta tüm sorgu sonucu karşılaştırıl�
 ### Güvenlik önlemleri
 | Durum | Davranış |
 |---|---|
+| Sbox'a ulaşılamadı / kayıt bulunamadı / değer `kullanici;sifre` formatında değil | Hiçbir app değiştirilmez, çıkış kodu `2` |
 | Sorgu hata verdi (bağlantı, yetki, kolon adı) | Hiçbir app değiştirilmez, çıkış kodu `2` |
 | Tek çalıştırmada `MaxUpdatesPerRun`'dan (varsayılan 200) fazla app değişecek | **Hiçbiri** yazılmaz, çıkış kodu `2`. Hatalı sorgu/veri ile toplu yanlış güncellemeyi önler |
 | Karşılaştırma ile PUT arasında açıklamayı biri elle değiştirdi | O çalıştırmada üzerine yazılmaz (`Skipped`); bir sonraki periyotta yeniden değerlendirilir |
@@ -45,6 +46,8 @@ QlikDescriptionUpdater/
 │   │   ├── DescriptionRow.cs           # kayıt + sonuç, RowStatus
 │   │   └── QrsModels.cs                # QRS DTO'ları
 │   ├── Source/SqlDescriptionSource.cs  # Oracle / SQL Server sorgusu
+│   ├── Credentials/                    # Credential, SboxCredentialProvider (HsmService, WCF)
+│   ├── Sbox/HsmServiceProxy.cs         # WSDL'den üretilir, gitignore'da (bkz. §3.1)
 │   ├── Qlik/                           # QlikSheetCleaner'dan alındı
 │   │   ├── CertificateProvider.cs      # client.pfx / root.cer
 │   │   ├── QlikIdentity.cs
@@ -55,6 +58,7 @@ QlikDescriptionUpdater/
 │   │   ├── RowValidator.cs             # GUID, boş, tekrar, çelişki kontrolü
 │   │   └── UpdateRunner.cs             # ana akış, emniyet sınırı, onay, yedek, paralellik
 │   └── Reporting/ReportWriter.cs       # Results + UpdateSummary sayfaları
+├── tools/generate-sbox-proxy.bat       # Sbox istemci sınıflarını üretir
 └── tests/QlikDescriptionUpdater.Tests/ # xUnit
 ```
 
@@ -72,11 +76,19 @@ QlikDescriptionUpdater/
   },
   "Source": {
     "Provider": "Oracle",                     // Oracle | SqlServer
-    "ConnectionString": "",                   // ortam değişkeni: QDU_Source__ConnectionString
+    "CredentialSource": "Sbox",               // Sbox | ConnectionString
+    "ConnectionString": "Data Source=DB-SUNUCU:1521/SERVIS_ADI",  // Sbox modunda kullanıcı/şifre YOK
     "Query": "",                              // sorgu metni YA DA
     "QueryFile": "queries\\descriptions.sql", // .sql dosyası (ikisinden tam olarak biri)
     "AppIdColumn": "APP_ID", "DescriptionColumn": "DESCRIPTION",
     "CommandTimeoutSeconds": 120
+  },
+  "Sbox": {
+    "Endpoint": "http://SBOX-SUNUCU/HsmService.svc",
+    "Username": "",                           // Sbox'a giriş kullanıcısı (KullName)
+    "Password": "",                           // ortam değişkeni: QDU_Sbox__Password
+    "TimeoutSeconds": 30,
+    "DbTarget": { "AppName": "", "SubAppName": "", "Ip": "", "SensitiveDataName": "" }
   },
   "Processing": {
     "MaxDegreeOfParallelism": 2,
@@ -95,10 +107,35 @@ QlikDescriptionUpdater/
 - Her ayar `QDU_` önekli, `__` ayraçlı ortam değişkeniyle ezilebilir (ör. `QDU_Processing__MaxUpdatesPerRun=1000`).
 - Sertifika export'u ve servis hesabı gereksinimleri `QlikSheetCleaner` README'sindeki §6.1–6.2 ile aynıdır. Bu araç **yalnızca QRS (4242)** kullanır, Engine'e (4747) bağlanmaz.
 
+### 3.1 Sbox (veritabanı kullanıcı/şifresi)
+
+`universe-object-mapping/unv-csharp`'taki ile aynı servis ve çağrı kullanılır: `HsmService.GetParametersWithName`,
+dönen değer `kullanici;sifre`. Endpoint, Sbox kullanıcısı ve `DbTarget` alanları sunucudaki
+`credentials.json`'dakilerle aynı biçimdedir (`appName, subAppName, ip, sensitiveDataName`).
+
+- Kimlik bilgisi **her çalıştırmada** Sbox'tan yeniden alınır; Sbox'ta şifre değişirse uygulamaya dokunmak gerekmez.
+- Alınan kullanıcı/şifre yalnızca bellekte bağlantı cümlesine eklenir; log, rapor ve yedeğe yazılmaz.
+- Sbox modunda `Source:ConnectionString` kullanıcı/şifre içerirse uygulama başlamaz (iki kaynak karışmasın).
+- Sbox'a giriş şifresi (`Sbox:Password`) dosyaya değil ortam değişkenine konmalıdır: `QDU_Sbox__Password`.
+
+**İstemci sınıflarını üretme (her makinede bir kez):**
+```powershell
+dotnet tool install --global dotnet-svcutil
+QlikDescriptionUpdater\tools\generate-sbox-proxy.bat "http://SBOX-SUNUCU/HsmService.svc?wsdl"
+# veya yerel dosyadan:  generate-sbox-proxy.bat C:\dev\libs\sbox\HsmService.wsdl
+```
+Çıktı `src/QlikDescriptionUpdater/Sbox/HsmServiceProxy.cs` (gitignore'da). Dosya yoksa proje yine derlenir ve testler
+çalışır, ama Sbox çağrısı "istemci sınıfları üretilmemiş" hatası verir. `unv-csharp`'taki `svcutil.exe` çıktısı
+.NET Framework içindir, burada kullanılmaz.
+
+Sbox'a erişim yokken test için `"CredentialSource": "ConnectionString"` yapıp kullanıcı/şifreli bağlantı cümlesini
+`QDU_Source__ConnectionString` ile verebilirsiniz.
+
 ### Bağlantı cümlesi örnekleri
 ```text
-Oracle:     User Id=QLIK_RO;Password=***;Data Source=dbhost:1521/ORCLPDB1
-SqlServer:  Server=dbhost;Database=Catalog;Integrated Security=true;TrustServerCertificate=true
+Oracle (Sbox):            Data Source=dbhost:1521/ORCLPDB1
+Oracle (ConnectionString): User Id=QLIK_RO;Password=***;Data Source=dbhost:1521/ORCLPDB1
+SqlServer:                Server=dbhost;Database=Catalog;TrustServerCertificate=true
 ```
 Oracle'da Türkçe karakter seti (ör. `WE8ISO8859P9`) sürücü tarafından otomatik dönüştürülür. Sorgu için **salt okuma yetkili** bir kullanıcı önerilir.
 
@@ -125,21 +162,22 @@ WHERE  r.IS_ACTIVE = 1
 
 ```powershell
 cd qlik-works\QlikDescriptionUpdater
+tools\generate-sbox-proxy.bat "http://SBOX-SUNUCU/HsmService.svc?wsdl"   # bir kez
 dotnet test
 dotnet publish src/QlikDescriptionUpdater -c Release -r win-x64 --self-contained false -o C:\Tools\QlikDescriptionUpdater
 
 cd C:\Tools\QlikDescriptionUpdater
-$env:QDU_Source__ConnectionString = "User Id=QLIK_RO;Password=***;Data Source=dbhost:1521/ORCLPDB1"
+$env:QDU_Sbox__Password = "***"
 $env:QDU_Qlik__ClientCertificatePassword = "***"
 
-.\QlikDescriptionUpdater.exe ping                 # veritabanı + QRS bağlantı testi
+.\QlikDescriptionUpdater.exe ping                 # Sbox + veritabanı + QRS bağlantı testi
 .\QlikDescriptionUpdater.exe                      # DRY-RUN: karşılaştır, rapor yaz
 .\QlikDescriptionUpdater.exe --execute            # "EVET" onayı ister
 .\QlikDescriptionUpdater.exe --execute --yes      # onaysız (zamanlanmış görev)
 .\QlikDescriptionUpdater.exe -o D:\rapor.xlsx     # rapor yolunu açıkça ver
 ```
 
-**Çıkış kodları:** `0` başarılı · `1` tamamlandı ama bazı kayıtlar Error · `2` kritik hata (sorgu, config, sertifika, emniyet sınırı) · `3` iptal / onay yok / başka çalışma sürüyor.
+**Çıkış kodları:** `0` başarılı · `1` tamamlandı ama bazı kayıtlar Error · `2` kritik hata (Sbox, sorgu, config, sertifika, emniyet sınırı) · `3` iptal / onay yok / başka çalışma sürüyor.
 
 **Önerilen ilk kullanım:** `ping` → DRY-RUN → raporu inceleyin → ilk toplu eşitleme `MaxUpdatesPerRun`'ı aşıyorsa sınırı o çalıştırma için ortam değişkeniyle artırın → `--execute` → sonra zamanlanmış görevi oluşturun.
 
@@ -153,7 +191,7 @@ schtasks /Create /TN "Qlik\DescriptionUpdater" /SC DAILY /ST 06:30 /RU "SIRKET\s
 ```
 
 - Saatlik için `/SC HOURLY`, haftalık için `/SC WEEKLY /D MON`.
-- Bağlantı cümlesini ve pfx parolasını görev hesabının kalıcı ortam değişkeni olarak verin (o hesapla oturum açıp `setx QDU_Source__ConnectionString "..."` ve `setx QDU_Qlik__ClientCertificatePassword "..."`).
+- Sbox şifresini ve pfx parolasını görev hesabının kalıcı ortam değişkeni olarak verin (o hesapla oturum açıp `setx QDU_Sbox__Password "..."` ve `setx QDU_Qlik__ClientCertificatePassword "..."`).
 - Değişiklik ve hata olmayan çalıştırmalar rapor üretmez; yalnızca log yazılır (`logs\qlik-description-updater-execute-*.log`).
 - Görev geçmişindeki "Last Run Result" çıkış kodunu gösterir (`0x1` kayıt hatası, `0x2` kritik hata/emniyet sınırı).
 

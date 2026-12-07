@@ -2,6 +2,7 @@ using System.CommandLine;
 using System.Text;
 using Microsoft.Extensions.Configuration;
 using QlikDescriptionUpdater.Configuration;
+using QlikDescriptionUpdater.Credentials;
 using QlikDescriptionUpdater.Processing;
 using QlikDescriptionUpdater.Qlik;
 using QlikDescriptionUpdater.Reporting;
@@ -48,7 +49,7 @@ public static class Program
 
         // ---- ping: sertifika + QRS bağlantı testi
         var pConfig = new Option<FileInfo?>("--config", "-c") { Description = "Alternatif appsettings.json yolu" };
-        var ping = new Command("ping", "Veritabanı ve QRS bağlantısını (sertifika dahil) test eder. Hiçbir şey değiştirmez.") { pConfig };
+        var ping = new Command("ping", "Sbox, veritabanı ve QRS bağlantısını (sertifika dahil) test eder. Hiçbir şey değiştirmez.") { pConfig };
         ping.SetAction(async (parseResult, ct) => await PingAsync(parseResult.GetValue(pConfig), ct));
         root.Subcommands.Add(ping);
 
@@ -82,7 +83,7 @@ public static class Program
                 cts.Cancel();
             };
 
-            var source = new SqlDescriptionSource(settings.Source);
+            var source = CreateSource(settings);
             Log.Information("QlikDescriptionUpdater başladı. Mod={Mode}, Kaynak={Source}, QRS={Host}:{Port}, Kullanıcı={Dir}\\{User}",
                 execute ? "EXECUTE" : "DRY-RUN", source.Describe(), settings.Qlik.Host, settings.Qlik.QrsPort,
                 settings.Qlik.UserDirectory, settings.Qlik.UserId);
@@ -115,9 +116,10 @@ public static class Program
         var ok = true;
         try
         {
-            var source = new SqlDescriptionSource(settings.Source);
+            var source = CreateSource(settings);
             var dbVersion = await source.TestConnectionAsync(ct);
-            Log.Information("Veritabanı bağlantısı başarılı: {Provider}, sunucu sürümü {Version}", settings.Source.Provider, dbVersion);
+            Log.Information("Veritabanı bağlantısı başarılı: {Provider} (kimlik: {CredentialSource}), sunucu sürümü {Version}",
+                settings.Source.Provider, settings.Source.CredentialSource, dbVersion);
         }
         catch (Exception ex)
         {
@@ -148,13 +150,23 @@ public static class Program
         }
     }
 
+    private static SqlDescriptionSource CreateSource(AppSettings settings)
+    {
+        ICredentialProvider? credentials = settings.Source.CredentialSource == DbCredentialSource.Sbox
+            ? new SboxCredentialProvider(settings.Sbox)
+            : null;
+        if (credentials is not null && !SboxCredentialProvider.IsProxyAvailable)
+            Log.Warning("Sbox istemci sınıfları bu derlemede yok; tools\\generate-sbox-proxy.bat ile üretip yeniden derleyin.");
+        return new SqlDescriptionSource(settings.Source, credentials);
+    }
+
     private static bool TryLoadSettings(FileInfo? configFile, out AppSettings settings)
     {
         try
         {
             var builder = new ConfigurationBuilder().SetBasePath(AppContext.BaseDirectory);
             builder.AddJsonFile(configFile?.FullName ?? "appsettings.json", optional: false, reloadOnChange: false);
-            // Gizli bilgiler için ortam değişkenleri: QDU_Qlik__ClientCertificatePassword, QDU_Source__ConnectionString
+            // Gizli bilgiler için ortam değişkenleri: QDU_Sbox__Password, QDU_Qlik__ClientCertificatePassword
             builder.AddEnvironmentVariables("QDU_");
 
             settings = builder.Build().Get<AppSettings>() ?? new AppSettings();

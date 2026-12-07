@@ -5,6 +5,7 @@ public sealed class AppSettings
 {
     public QlikSettings Qlik { get; set; } = new();
     public SourceSettings Source { get; set; } = new();
+    public SboxSettings Sbox { get; set; } = new();
     public ProcessingSettings Processing { get; set; } = new();
     public LoggingSettings Logging { get; set; } = new();
 
@@ -16,7 +17,18 @@ public sealed class AppSettings
         if (string.IsNullOrWhiteSpace(Qlik.UserDirectory) || string.IsNullOrWhiteSpace(Qlik.UserId))
             errors.Add("Qlik:UserDirectory ve Qlik:UserId boş olamaz.");
         if (string.IsNullOrWhiteSpace(Source.ConnectionString))
-            errors.Add("Source:ConnectionString boş olamaz (tercihen ortam değişkeni: QDU_Source__ConnectionString).");
+            errors.Add("Source:ConnectionString boş olamaz (Sbox kullanılıyorsa kullanıcı/şifre içermeyen bağlantı cümlesi).");
+        if (Source.CredentialSource == DbCredentialSource.Sbox)
+        {
+            if (string.IsNullOrWhiteSpace(Sbox.Endpoint)) errors.Add("Sbox:Endpoint boş olamaz.");
+            if (string.IsNullOrWhiteSpace(Sbox.Username)) errors.Add("Sbox:Username boş olamaz.");
+            if (string.IsNullOrWhiteSpace(Sbox.Password)) errors.Add("Sbox:Password boş olamaz (ortam değişkeni: QDU_Sbox__Password).");
+            if (Sbox.TimeoutSeconds < 1) errors.Add("Sbox:TimeoutSeconds en az 1 olmalı.");
+            var t = Sbox.DbTarget;
+            if (string.IsNullOrWhiteSpace(t.AppName) || string.IsNullOrWhiteSpace(t.SubAppName) ||
+                string.IsNullOrWhiteSpace(t.Ip) || string.IsNullOrWhiteSpace(t.SensitiveDataName))
+                errors.Add("Sbox:DbTarget alanları (AppName, SubAppName, Ip, SensitiveDataName) boş olamaz.");
+        }
         var hasQuery = !string.IsNullOrWhiteSpace(Source.Query);
         var hasQueryFile = !string.IsNullOrWhiteSpace(Source.QueryFile);
         if (hasQuery == hasQueryFile) errors.Add("Source:Query ve Source:QueryFile'dan tam olarak biri verilmeli.");
@@ -67,7 +79,16 @@ public sealed class SourceSettings
 {
     public DbProvider Provider { get; set; } = DbProvider.Oracle;
 
-    /// <summary>Tercihen ortam değişkeni ile verin: QDU_Source__ConnectionString. Salt okuma yetkili bir kullanıcı önerilir.</summary>
+    /// <summary>
+    /// Veritabanı kullanıcı/şifresinin kaynağı. Sbox: bağlantı cümlesinde kullanıcı/şifre OLMAZ, her çalıştırmada
+    /// Sbox'tan alınıp eklenir. ConnectionString: kullanıcı/şifre bağlantı cümlesinin içindedir.
+    /// </summary>
+    public DbCredentialSource CredentialSource { get; set; } = DbCredentialSource.Sbox;
+
+    /// <summary>
+    /// Sbox modunda yalnızca sunucu bilgisi, ör. Oracle: "Data Source=dbhost:1521/SERVIS_ADI".
+    /// ConnectionString modunda kullanıcı/şifre dahil; o durumda ortam değişkeni önerilir: QDU_Source__ConnectionString.
+    /// </summary>
     public string ConnectionString { get; set; } = "";
 
     /// <summary>Sorgu metni. QueryFile ile birlikte verilemez.</summary>
@@ -81,6 +102,37 @@ public sealed class SourceSettings
     public string DescriptionColumn { get; set; } = "DESCRIPTION";
 
     public int CommandTimeoutSeconds { get; set; } = 120;
+}
+
+public enum DbCredentialSource
+{
+    Sbox,
+    ConnectionString
+}
+
+/// <summary>Sbox (HsmService) erişimi. Aynı bilgiler universe-object-mapping'deki credentials.json'da da var.</summary>
+public sealed class SboxSettings
+{
+    /// <summary>ör. http://SBOX-SUNUCU/HsmService.svc</summary>
+    public string Endpoint { get; set; } = "";
+    /// <summary>Sbox'a giriş kullanıcısı (KullName).</summary>
+    public string Username { get; set; } = "";
+    /// <summary>Sbox'a giriş şifresi (KullPass). Ortam değişkeni ile verin: QDU_Sbox__Password</summary>
+    public string Password { get; set; } = "";
+    public int TimeoutSeconds { get; set; } = 30;
+    /// <summary>Veritabanı kullanıcı/şifresinin Sbox'taki kaydı.</summary>
+    public SboxTarget DbTarget { get; set; } = new();
+}
+
+/// <summary>Sbox'ta tek bir kimlik bilgisi kaydının yeri.</summary>
+public sealed class SboxTarget
+{
+    public string AppName { get; set; } = "";
+    public string SubAppName { get; set; } = "";
+    public string Ip { get; set; } = "";
+    public string SensitiveDataName { get; set; } = "";
+
+    public override string ToString() => $"{AppName}/{SubAppName}/{SensitiveDataName}";
 }
 
 public enum DbProvider

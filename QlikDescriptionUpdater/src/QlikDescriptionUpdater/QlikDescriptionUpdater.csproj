@@ -12,6 +12,12 @@
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
   </PropertyGroup>
 
+  <!-- Sbox istemci sınıfları WSDL'den üretilir (tools\generate-sbox-proxy.bat). Dosya varsa SBOX_PROXY tanımlanır;
+       yoksa proje yine derlenir ama Sbox çağrısı açıklayıcı bir hata verir. -->
+  <PropertyGroup Condition="Exists('$(MSBuildProjectDirectory)\Sbox\HsmServiceProxy.cs')">
+    <DefineConstants>$(DefineConstants);SBOX_PROXY</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="ClosedXML" Version="0.105.1" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.8" />
@@ -24,6 +30,8 @@
     <PackageReference Include="Serilog.Sinks.Console" Version="6.1.1" />
     <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
     <PackageReference Include="System.CommandLine" Version="2.0.14" />
+    <PackageReference Include="System.ServiceModel.Http" Version="8.1.2" />
+    <PackageReference Include="System.ServiceModel.Primitives" Version="8.1.2" />
   </ItemGroup>
 
   <ItemGroup>
