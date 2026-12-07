@@ -85,8 +85,8 @@ QlikDescriptionUpdater/
   },
   "Sbox": {
     "Endpoint": "http://SBOX-SUNUCU/HsmService.svc",
-    "Username": "",                           // Sbox'a giriş kullanıcısı (KullName)
-    "Password": "",                           // ortam değişkeni: QDU_Sbox__Password
+    "Username": "",                           // Sbox'a giriş kullanıcısı (KullName) → appsettings.local.json
+    "Password": "",                           // → appsettings.local.json
     "TimeoutSeconds": 30,
     "DbTarget": { "AppName": "", "SubAppName": "", "Ip": "", "SensitiveDataName": "" }
   },
@@ -104,7 +104,11 @@ QlikDescriptionUpdater/
 ```
 
 - Göreli yollar (`QueryFile`, `ReportFolder`, `BackupFolder`, `LogFolder`) **exe klasörüne göre** çözülür; Görev Zamanlayıcı'nın çalışma dizini önemli değildir.
-- Her ayar `QDU_` önekli, `__` ayraçlı ortam değişkeniyle ezilebilir (ör. `QDU_Processing__MaxUpdatesPerRun=1000`).
+- **Şifreler ve sunucuya özel değerler `appsettings.local.json`'a** yazılır (örnek: `appsettings.local.example.json`).
+  Bu dosya exe klasöründe durur, `appsettings.json`'daki aynı ayarları ezer, `.gitignore`'dadır ve `publish` üzerine yazmaz.
+  Dosya izinlerini yalnızca görev hesabı ve yöneticiler okuyabilecek şekilde kısıtlayın
+  (ör. `icacls appsettings.local.json /inheritance:r /grant:r "SIRKET\svc_qlik:R" "Administrators:F"`).
+- İsterseniz her ayar `QDU_` önekli, `__` ayraçlı ortam değişkeniyle de ezilebilir (ör. `QDU_Processing__MaxUpdatesPerRun=1000`); ortam değişkenleri en son uygulanır.
 - Sertifika export'u ve servis hesabı gereksinimleri `QlikSheetCleaner` README'sindeki §6.1–6.2 ile aynıdır. Bu araç **yalnızca QRS (4242)** kullanır, Engine'e (4747) bağlanmaz.
 
 ### 3.1 Sbox (veritabanı kullanıcı/şifresi)
@@ -116,7 +120,7 @@ dönen değer `kullanici;sifre`. Endpoint, Sbox kullanıcısı ve `DbTarget` ala
 - Kimlik bilgisi **her çalıştırmada** Sbox'tan yeniden alınır; Sbox'ta şifre değişirse uygulamaya dokunmak gerekmez.
 - Alınan kullanıcı/şifre yalnızca bellekte bağlantı cümlesine eklenir; log, rapor ve yedeğe yazılmaz.
 - Sbox modunda `Source:ConnectionString` kullanıcı/şifre içerirse uygulama başlamaz (iki kaynak karışmasın).
-- Sbox'a giriş şifresi (`Sbox:Password`) dosyaya değil ortam değişkenine konmalıdır: `QDU_Sbox__Password`.
+- Sbox'a giriş kullanıcısı/şifresi ve `DbTarget` değerleri `appsettings.local.json`'a yazılır; `appsettings.json`'a ve repoya **yazılmaz**.
 
 **İstemci sınıflarını üretme (her makinede bir kez):**
 ```powershell
@@ -129,7 +133,7 @@ QlikDescriptionUpdater\tools\generate-sbox-proxy.bat "http://SBOX-SUNUCU/HsmServ
 .NET Framework içindir, burada kullanılmaz.
 
 Sbox'a erişim yokken test için `"CredentialSource": "ConnectionString"` yapıp kullanıcı/şifreli bağlantı cümlesini
-`QDU_Source__ConnectionString` ile verebilirsiniz.
+`appsettings.local.json` içinde `Source:ConnectionString` olarak verebilirsiniz.
 
 ### Bağlantı cümlesi örnekleri
 ```text
@@ -167,8 +171,8 @@ dotnet test
 dotnet publish src/QlikDescriptionUpdater -c Release -r win-x64 --self-contained false -o C:\Tools\QlikDescriptionUpdater
 
 cd C:\Tools\QlikDescriptionUpdater
-$env:QDU_Sbox__Password = "***"
-$env:QDU_Qlik__ClientCertificatePassword = "***"
+copy appsettings.local.example.json appsettings.local.json   # bir kez; Sbox kullanıcı/şifre, DbTarget, pfx parolası
+notepad appsettings.local.json
 
 .\QlikDescriptionUpdater.exe ping                 # Sbox + veritabanı + QRS bağlantı testi
 .\QlikDescriptionUpdater.exe                      # DRY-RUN: karşılaştır, rapor yaz
@@ -191,7 +195,7 @@ schtasks /Create /TN "Qlik\DescriptionUpdater" /SC DAILY /ST 06:30 /RU "SIRKET\s
 ```
 
 - Saatlik için `/SC HOURLY`, haftalık için `/SC WEEKLY /D MON`.
-- Sbox şifresini ve pfx parolasını görev hesabının kalıcı ortam değişkeni olarak verin (o hesapla oturum açıp `setx QDU_Sbox__Password "..."` ve `setx QDU_Qlik__ClientCertificatePassword "..."`).
+- Sbox şifresi ve pfx parolası exe klasöründeki `appsettings.local.json`'dan okunur; görev hesabının bu dosyayı okuma izni olmalı.
 - Değişiklik ve hata olmayan çalıştırmalar rapor üretmez; yalnızca log yazılır (`logs\qlik-description-updater-execute-*.log`).
 - Görev geçmişindeki "Last Run Result" çıkış kodunu gösterir (`0x1` kayıt hatası, `0x2` kritik hata/emniyet sınırı).
 

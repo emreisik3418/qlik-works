@@ -36,6 +36,7 @@
 
   <ItemGroup>
     <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="appsettings.local.example.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="queries\*.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

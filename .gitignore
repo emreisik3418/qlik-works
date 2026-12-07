@@ -15,3 +15,4 @@ TestResults/
 # QlikDescriptionUpdater: WSDL'den üretilen Sbox istemcisi (ortama özel)
 QlikDescriptionUpdater/src/QlikDescriptionUpdater/Sbox/HsmServiceProxy.cs
 QlikDescriptionUpdater/src/QlikDescriptionUpdater/Sbox/dotnet-svcutil.params.json
+**/appsettings.local.json

@@ -22,7 +22,7 @@ public sealed class AppSettings
         {
             if (string.IsNullOrWhiteSpace(Sbox.Endpoint)) errors.Add("Sbox:Endpoint boş olamaz.");
             if (string.IsNullOrWhiteSpace(Sbox.Username)) errors.Add("Sbox:Username boş olamaz.");
-            if (string.IsNullOrWhiteSpace(Sbox.Password)) errors.Add("Sbox:Password boş olamaz (ortam değişkeni: QDU_Sbox__Password).");
+            if (string.IsNullOrWhiteSpace(Sbox.Password)) errors.Add("Sbox:Password boş olamaz (appsettings.local.json içine yazın).");
             if (Sbox.TimeoutSeconds < 1) errors.Add("Sbox:TimeoutSeconds en az 1 olmalı.");
             var t = Sbox.DbTarget;
             if (string.IsNullOrWhiteSpace(t.AppName) || string.IsNullOrWhiteSpace(t.SubAppName) ||
@@ -55,7 +55,7 @@ public sealed class QlikSettings
 
     /// <summary>QMC'den export edilen client.pfx (private key içerir).</summary>
     public string ClientCertificatePath { get; set; } = "";
-    /// <summary>pfx parolası. Tercihen ortam değişkeni ile verin: QDU_Qlik__ClientCertificatePassword</summary>
+    /// <summary>pfx parolası. appsettings.local.json içine yazın (repoya girmez).</summary>
     public string? ClientCertificatePassword { get; set; }
     /// <summary>İSTEĞE BAĞLI: root.cer. Boşsa Windows deposu + client.pfx içindeki CA kullanılır.</summary>
     public string? RootCertificatePath { get; set; }
@@ -117,7 +117,7 @@ public sealed class SboxSettings
     public string Endpoint { get; set; } = "";
     /// <summary>Sbox'a giriş kullanıcısı (KullName).</summary>
     public string Username { get; set; } = "";
-    /// <summary>Sbox'a giriş şifresi (KullPass). Ortam değişkeni ile verin: QDU_Sbox__Password</summary>
+    /// <summary>Sbox'a giriş şifresi (KullPass). appsettings.local.json içine yazın (repoya girmez).</summary>
     public string Password { get; set; } = "";
     public int TimeoutSeconds { get; set; } = 30;
     /// <summary>Veritabanı kullanıcı/şifresinin Sbox'taki kaydı.</summary>

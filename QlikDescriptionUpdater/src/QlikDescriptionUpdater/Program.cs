@@ -166,7 +166,10 @@ public static class Program
         {
             var builder = new ConfigurationBuilder().SetBasePath(AppContext.BaseDirectory);
             builder.AddJsonFile(configFile?.FullName ?? "appsettings.json", optional: false, reloadOnChange: false);
-            // Gizli bilgiler için ortam değişkenleri: QDU_Sbox__Password, QDU_Qlik__ClientCertificatePassword
+            // Sunucuya özel ayarlar ve şifreler (Sbox:Password, Qlik:ClientCertificatePassword) için:
+            // exe klasöründeki appsettings.local.json. Repoda yok (gitignore), publish üzerine yazmaz; varsa öncekileri ezer.
+            builder.AddJsonFile("appsettings.local.json", optional: true, reloadOnChange: false);
+            // İsteğe bağlı: ortam değişkenleri en son uygulanır (QDU_Sbox__Password vb.).
             builder.AddEnvironmentVariables("QDU_");
 
             settings = builder.Build().Get<AppSettings>() ?? new AppSettings();
