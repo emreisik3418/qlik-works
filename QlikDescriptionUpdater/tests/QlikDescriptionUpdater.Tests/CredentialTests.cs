@@ -84,3 +84,16 @@ public class CredentialTests
         Assert.Contains("generate-sbox-proxy", ex.Message);
     }
 }
+
+public class QlikHostTests
+{
+    [Theory]
+    [InlineData("qlik.sirket.local", "qlik.sirket.local")]
+    [InlineData(" https://qlik.sirket.local ", "qlik.sirket.local")]
+    [InlineData("https://qlik.sirket.local/", "qlik.sirket.local")]
+    [InlineData("https://qlik.sirket.local:4242/qrs/", "qlik.sirket.local")]
+    [InlineData("qlik.sirket.local:4242", "qlik.sirket.local")]
+    [InlineData("qlik.sirket.local/", "qlik.sirket.local")]
+    public void NormalizeHost_keeps_only_server_name(string input, string expected) =>
+        Assert.Equal(expected, QlikDescriptionUpdater.Configuration.QlikSettings.NormalizeHost(input));
+}

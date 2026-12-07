@@ -1,10 +1,10 @@
 @echo off
 rem ------------------------------------------------------------------
 rem  Sbox (HsmService) WCF istemci sınıflarını WSDL'den .NET 8 için üretir.
-rem  Çıktı: src\QlikDescriptionUpdater\Sbox\HsmServiceProxy.cs  (namespace QlikDescriptionUpdater.Sbox)
+rem  Çıktı: <proje klasörü>\Sbox\HsmServiceProxy.cs  (namespace QlikDescriptionUpdater.Sbox)
 rem
 rem  Kullanım:
-rem    generate-sbox-proxy.bat <WSDL adresi veya dosya yolu>
+rem    generate-sbox-proxy.bat <WSDL adresi veya dosya yolu> [QlikDescriptionUpdater.csproj klasoru]
 rem  Örnek:
 rem    generate-sbox-proxy.bat "http://SBOX-SUNUCU/HsmService.svc?wsdl"
 rem    generate-sbox-proxy.bat C:\dev\libs\sbox\HsmService.wsdl
@@ -26,7 +26,21 @@ if errorlevel 1 (
   exit /b 1
 )
 
-set "OUTDIR=%~dp0..\src\QlikDescriptionUpdater\Sbox"
+rem Proje klasörü: 2. parametre verilmişse o, yoksa bu betiğin üst klasöründe QlikDescriptionUpdater.csproj aranır
+set "PROJDIR=%~2"
+if not defined PROJDIR for /f "delims=" %%p in ('dir /s /b "%~dp0..\QlikDescriptionUpdater.csproj" 2^>nul') do if not defined PROJDIR set "PROJDIR=%%~dpp"
+if not defined PROJDIR (
+  echo [HATA] QlikDescriptionUpdater.csproj bulunamadi. Proje klasorunu 2. parametre olarak verin:
+  echo        %~nx0 ^<WSDL^> ^<QlikDescriptionUpdater.csproj klasoru^>
+  exit /b 2
+)
+if not exist "%PROJDIR%\QlikDescriptionUpdater.csproj" (
+  echo [HATA] "%PROJDIR%" icinde QlikDescriptionUpdater.csproj yok.
+  exit /b 2
+)
+set "OUTDIR=%PROJDIR%\Sbox"
+if not exist "%OUTDIR%" mkdir "%OUTDIR%"
+echo Proje: %PROJDIR%
 set "WORK=%TEMP%\qdu-svcutil-%RANDOM%%RANDOM%"
 mkdir "%WORK%" || exit /b 1
 

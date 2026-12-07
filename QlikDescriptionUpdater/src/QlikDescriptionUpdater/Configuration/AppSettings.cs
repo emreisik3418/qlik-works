@@ -12,7 +12,10 @@ public sealed class AppSettings
     public void Validate()
     {
         var errors = new List<string>();
+        Qlik.Host = QlikSettings.NormalizeHost(Qlik.Host);
         if (string.IsNullOrWhiteSpace(Qlik.Host)) errors.Add("Qlik:Host boş olamaz.");
+        else if (Qlik.Host.Contains('/') || Qlik.Host.Contains(':'))
+            errors.Add($"Qlik:Host yalnızca sunucu adı olmalı (ör. qlik.sirket.local), okunan: '{Qlik.Host}'.");
         if (string.IsNullOrWhiteSpace(Qlik.ClientCertificatePath)) errors.Add("Qlik:ClientCertificatePath boş olamaz.");
         if (string.IsNullOrWhiteSpace(Qlik.UserDirectory) || string.IsNullOrWhiteSpace(Qlik.UserId))
             errors.Add("Qlik:UserDirectory ve Qlik:UserId boş olamaz.");
@@ -49,8 +52,21 @@ public sealed class AppSettings
 
 public sealed class QlikSettings
 {
-    /// <summary>Central node FQDN, ör. qlik.sirket.local (sertifikadaki ad ile aynı olmalı).</summary>
+    /// <summary>Central node FQDN, ör. qlik.sirket.local (sertifikadaki ad ile aynı olmalı). https:// ve port yazılmaz.</summary>
     public string Host { get; set; } = "";
+
+    /// <summary>
+    /// "https://qlik.sirket.local:4242/qrs/" gibi girişlerden yalnızca sunucu adını çıkarır (port QrsPort'tan gelir).
+    /// </summary>
+    public static string NormalizeHost(string? host)
+    {
+        var h = (host ?? "").Trim();
+        if (h.Contains("://") && Uri.TryCreate(h, UriKind.Absolute, out var uri)) return uri.Host;
+        h = h.TrimEnd('/');
+        var colon = h.LastIndexOf(':');
+        if (colon > 0 && int.TryParse(h[(colon + 1)..], out _)) h = h[..colon]; // "host:4242" → "host"
+        return h;
+    }
     public int QrsPort { get; set; } = 4242;
 
     /// <summary>QMC'den export edilen client.pfx (private key içerir).</summary>
