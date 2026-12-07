@@ -12,11 +12,19 @@
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
   </PropertyGroup>
 
-  <!-- Sbox istemci sınıfları WSDL'den üretilir (tools\generate-sbox-proxy.bat). Dosya varsa SBOX_PROXY tanımlanır;
-       yoksa proje yine derlenir ama Sbox çağrısı açıklayıcı bir hata verir. -->
-  <PropertyGroup Condition="Exists('$(MSBuildProjectDirectory)\Sbox\HsmServiceProxy.cs')">
-    <DefineConstants>$(DefineConstants);SBOX_PROXY</DefineConstants>
-  </PropertyGroup>
+  <!-- Sbox istemci sınıfları WSDL'den üretilir: ya tools\generate-sbox-proxy.bat (Sbox\HsmServiceProxy.cs) ya da
+       Visual Studio > Add > Service Reference > WCF Web Service (Connected Services\<ad>\Reference.cs).
+       Biri varsa SBOX_PROXY tanımlanır; yoksa proje yine derlenir ama Sbox çağrısı açıklayıcı bir hata verir. -->
+  <Target Name="DetectSboxProxy" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <_SboxProxyFile Include="$(MSBuildProjectDirectory)\Sbox\HsmServiceProxy*.cs;$(MSBuildProjectDirectory)\Connected Services\**\Reference*.cs" />
+    </ItemGroup>
+    <PropertyGroup Condition="'@(_SboxProxyFile)' != ''">
+      <DefineConstants>$(DefineConstants);SBOX_PROXY</DefineConstants>
+    </PropertyGroup>
+    <Message Importance="high" Text="Sbox istemcisi: @(_SboxProxyFile)" Condition="'@(_SboxProxyFile)' != ''" />
+    <Message Importance="high" Text="Sbox istemcisi YOK (Sbox kullanılamaz)" Condition="'@(_SboxProxyFile)' == ''" />
+  </Target>
 
   <ItemGroup>
     <PackageReference Include="ClosedXML" Version="0.105.1" />

@@ -16,3 +16,5 @@ TestResults/
 QlikDescriptionUpdater/src/QlikDescriptionUpdater/Sbox/HsmServiceProxy.cs
 QlikDescriptionUpdater/src/QlikDescriptionUpdater/Sbox/dotnet-svcutil.params.json
 **/appsettings.local.json
+# Visual Studio "Add Service Reference" çıktısı (Sbox endpoint içerir)
+**/Connected Services/
