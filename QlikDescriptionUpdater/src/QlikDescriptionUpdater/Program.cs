@@ -14,8 +14,8 @@ namespace QlikDescriptionUpdater;
 
 public static class Program
 {
-    /// <summary>Zamanlanmış çalıştırmaların üst üste binmemesi için makine genelinde kilit.</summary>
-    private const string SingleInstanceMutexName = @"Global\QlikDescriptionUpdater";
+    /// <summary>Zamanlanmış çalıştırmaların üst üste binmemesi için kilit dosyası (exe klasöründe).</summary>
+    private const string LockFileName = "qlik-description-updater.lock";
 
     public static async Task<int> Main(string[] args)
     {
@@ -61,14 +61,10 @@ public static class Program
         if (!TryLoadSettings(configFile, out var settings)) return (int)RunOutcome.Fatal;
         ConfigureLogging(settings.Logging, execute ? "execute" : "dryrun");
 
-        using var mutex = new Mutex(initiallyOwned: false, SingleInstanceMutexName);
-        var hasLock = false;
+        using var instanceLock = SingleInstanceLock.TryAcquire(AppPaths.Resolve(LockFileName));
         try
         {
-            try { hasLock = mutex.WaitOne(TimeSpan.Zero); }
-            catch (AbandonedMutexException) { hasLock = true; } // önceki çalıştırma çöktü; kilidi devral
-
-            if (!hasLock)
+            if (instanceLock is null)
             {
                 Log.Warning("Başka bir QlikDescriptionUpdater çalışması devam ediyor; bu çalıştırma atlandı.");
                 return (int)RunOutcome.Aborted;
@@ -104,7 +100,6 @@ public static class Program
         }
         finally
         {
-            if (hasLock) mutex.ReleaseMutex();
             await Log.CloseAndFlushAsync();
         }
     }

@@ -30,7 +30,7 @@ Uygulama **idempotent**'tir: her periyotta tüm sorgu sonucu karşılaştırıl�
 | `DESCRIPTION` NULL/boş | Varsayılan `Skipped` (Qlik'teki açıklamaya dokunulmaz). `EmptyDescription=Clear` ise boşaltılır |
 | App Qlik'te yok | `Error` (App bulunamadı) |
 | Yedek dosyası yazılamadı | Hiçbir app değiştirilmeden durur |
-| Önceki zamanlanmış çalışma hâlâ sürüyor | Yeni çalışma atlanır (makine geneli kilit), çıkış kodu `3` |
+| Önceki zamanlanmış çalışma hâlâ sürüyor | Yeni çalışma atlanır (exe klasöründeki `qlik-description-updater.lock` kilidi), çıkış kodu `3` |
 
 ## 2. Klasör yapısı
 
@@ -38,7 +38,7 @@ Uygulama **idempotent**'tir: her periyotta tüm sorgu sonucu karşılaştırıl�
 QlikDescriptionUpdater/
 ├── QlikDescriptionUpdater.sln
 ├── src/QlikDescriptionUpdater/
-│   ├── Program.cs                      # System.CommandLine, Serilog, tek-instance kilidi, `ping` komutu
+│   ├── Program.cs                      # System.CommandLine, Serilog, `ping` komutu
 │   ├── appsettings.json
 │   ├── queries/descriptions.sql        # kaynak sorgu (örnek)
 │   ├── Configuration/AppSettings.cs    # config modeli + doğrulama
