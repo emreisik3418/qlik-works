@@ -1,7 +1,10 @@
 using QlikDescriptionUpdater.Configuration;
 #if SBOX_PROXY
-using System.ServiceModel;
 using QlikDescriptionUpdater.Sbox;
+using WcfBinding = global::System.ServiceModel.BasicHttpBinding;
+using WcfChannel = global::System.ServiceModel.ICommunicationObject;
+using WcfEndpoint = global::System.ServiceModel.EndpointAddress;
+using WcfSecurityMode = global::System.ServiceModel.BasicHttpSecurityMode;
 #endif
 
 namespace QlikDescriptionUpdater.Credentials;
@@ -28,9 +31,9 @@ public sealed class SboxCredentialProvider(SboxSettings settings) : ICredentialP
     {
         var t = settings.DbTarget;
         var timeout = TimeSpan.FromSeconds(settings.TimeoutSeconds);
-        var binding = new BasicHttpBinding(settings.Endpoint.StartsWith("https", StringComparison.OrdinalIgnoreCase)
-            ? BasicHttpSecurityMode.Transport
-            : BasicHttpSecurityMode.None)
+        var binding = new WcfBinding(settings.Endpoint.StartsWith("https", StringComparison.OrdinalIgnoreCase)
+            ? WcfSecurityMode.Transport
+            : WcfSecurityMode.None)
         {
             OpenTimeout = timeout,
             SendTimeout = timeout,
@@ -38,7 +41,9 @@ public sealed class SboxCredentialProvider(SboxSettings settings) : ICredentialP
             CloseTimeout = timeout,
             MaxReceivedMessageSize = 10 * 1024 * 1024
         };
-        var client = new HsmServiceClient(binding, new EndpointAddress(settings.Endpoint));
+        var client = new HsmServiceClient(binding, new WcfEndpoint(settings.Endpoint));
+        // Kapatma, üretilen sınıfın kendi metotlarına değil WCF arayüzüne bağlı: VS ve dotnet-svcutil çıktısı farklı olabilir.
+        var channel = (WcfChannel)client;
 
         OpSysSensDataListDVO response;
         try
@@ -57,11 +62,11 @@ public sealed class SboxCredentialProvider(SboxSettings settings) : ICredentialP
                 }
             };
             response = await client.GetParametersWithNameAsync(request).WaitAsync(ct);
-            await client.CloseAsync();
+            await Task.Factory.FromAsync(channel.BeginClose, channel.EndClose, null);
         }
         catch (Exception ex)
         {
-            client.Abort(); // hatalı WCF kanalı Close ile değil Abort ile kapatılır
+            channel.Abort(); // hatalı WCF kanalı Close ile değil Abort ile kapatılır
             if (ex is OperationCanceledException && ct.IsCancellationRequested) throw;
             throw new CredentialException($"Sbox çağrısı başarısız: {t}", ex);
         }
