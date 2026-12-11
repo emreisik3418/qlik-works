@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>QlikAppBackupPublisher</AssemblyName>
+    <RootNamespace>QlikAppBackupPublisher</RootNamespace>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <!-- Sbox istemci sınıfları WSDL'den üretilir: ya tools\generate-sbox-proxy.bat (Sbox\HsmServiceProxy.cs) ya da
+       Visual Studio > Add > Service Reference > WCF Web Service (Connected Services\<ad>\Reference.cs).
+       Biri varsa SBOX_PROXY tanımlanır; yoksa proje yine derlenir ama Sbox çağrısı açıklayıcı bir hata verir. -->
+  <Target Name="DetectSboxProxy" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <_SboxProxyFile Include="$(MSBuildProjectDirectory)\Sbox\HsmServiceProxy*.cs;$(MSBuildProjectDirectory)\Connected Services\**\Reference*.cs" />
+    </ItemGroup>
+    <PropertyGroup Condition="'@(_SboxProxyFile)' != ''">
+      <DefineConstants>$(DefineConstants);SBOX_PROXY</DefineConstants>
+    </PropertyGroup>
+    <Message Importance="high" Text="Sbox istemcisi: @(_SboxProxyFile)" Condition="'@(_SboxProxyFile)' != ''" />
+    <Message Importance="high" Text="Sbox istemcisi YOK (Sbox kullanılamaz)" Condition="'@(_SboxProxyFile)' == ''" />
+  </Target>
+
+  <ItemGroup>
+    <PackageReference Include="ClosedXML" Version="0.105.1" />
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.8" />
+    <PackageReference Include="Oracle.ManagedDataAccess.Core" Version="23.26.401" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="8.0.2" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="8.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="8.0.1" />
+    <PackageReference Include="Polly.Core" Version="8.9.1" />
+    <PackageReference Include="Serilog" Version="4.4.0" />
+    <PackageReference Include="Serilog.Sinks.Console" Version="6.1.1" />
+    <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
+    <PackageReference Include="System.CommandLine" Version="2.0.14" />
+    <PackageReference Include="System.ServiceModel.Http" Version="8.1.2" />
+    <PackageReference Include="System.ServiceModel.Primitives" Version="8.1.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="appsettings.local.example.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="queries\*.sql" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="QlikAppBackupPublisher.Tests" />
+  </ItemGroup>
+
+</Project>

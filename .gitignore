@@ -18,3 +18,9 @@ QlikDescriptionUpdater/src/QlikDescriptionUpdater/Sbox/dotnet-svcutil.params.jso
 **/appsettings.local.json
 # Visual Studio "Add Service Reference" çıktısı (Sbox endpoint içerir)
 **/Connected Services/
+
+# QlikAppBackupPublisher: WSDL'den üretilen Sbox istemcisi, çalışma klasörleri
+QlikAppBackupPublisher/src/QlikAppBackupPublisher/Sbox/HsmServiceProxy.cs
+QlikAppBackupPublisher/src/QlikAppBackupPublisher/Sbox/dotnet-svcutil.params.json
+state/
+reports/

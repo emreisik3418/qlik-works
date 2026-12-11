@@ -1,0 +1,36 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{0F6A848F-3274-4A33-A781-7840D20C50E6}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "QlikAppBackupPublisher", "src\QlikAppBackupPublisher\QlikAppBackupPublisher.csproj", "{C06313CA-0873-4D11-9954-FD2F261ACEB3}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{22E689E8-BECA-4BAE-B220-458A7FECE2AD}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "QlikAppBackupPublisher.Tests", "tests\QlikAppBackupPublisher.Tests\QlikAppBackupPublisher.Tests.csproj", "{2ADF0735-5289-4E48-ACF4-2999F125CAE0}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{C06313CA-0873-4D11-9954-FD2F261ACEB3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C06313CA-0873-4D11-9954-FD2F261ACEB3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C06313CA-0873-4D11-9954-FD2F261ACEB3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C06313CA-0873-4D11-9954-FD2F261ACEB3}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2ADF0735-5289-4E48-ACF4-2999F125CAE0}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2ADF0735-5289-4E48-ACF4-2999F125CAE0}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2ADF0735-5289-4E48-ACF4-2999F125CAE0}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2ADF0735-5289-4E48-ACF4-2999F125CAE0}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{C06313CA-0873-4D11-9954-FD2F261ACEB3} = {0F6A848F-3274-4A33-A781-7840D20C50E6}
+		{2ADF0735-5289-4E48-ACF4-2999F125CAE0} = {22E689E8-BECA-4BAE-B220-458A7FECE2AD}
+	EndGlobalSection
+EndGlobal
