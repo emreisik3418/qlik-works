@@ -35,7 +35,7 @@ public sealed class ExcelListReader(ExcelJobSettings settings)
 
             var item = new WorkItem { SourceRow = r, InputUser = user, AppIdRaw = appRaw };
             items.Add(item);
-            Validate(item, settings.DefaultUserDirectory, seen);
+            Validate(item, settings.EffectiveUserDirectories, seen);
         }
 
         _log.Information("Excel okundu: {Path} [{Sheet}] başlık satırı {Header}: {Total} satır ({Open} geçerli), {Empty} boş satır atlandı",
@@ -44,13 +44,13 @@ public sealed class ExcelListReader(ExcelJobSettings settings)
     }
 
     /// <summary>Satır doğrulama (saf, test edilebilir).</summary>
-    internal static void Validate(WorkItem item, string? defaultDirectory, Dictionary<Guid, int> seen)
+    internal static void Validate(WorkItem item, IReadOnlyList<string> directories, Dictionary<Guid, int> seen)
     {
         if (item.AppIdRaw.Length == 0) { item.SetResult(ItemStatus.Error, "AppId boş"); return; }
         if (!TryParseGuid(item.AppIdRaw, out var appId)) { item.SetResult(ItemStatus.Error, $"Geçersiz AppId: '{item.AppIdRaw}'"); return; }
         item.AppId = appId;
 
-        if (!QlikIdentity.TryParse(item.InputUser, defaultDirectory, out var owner, out var error))
+        if (!QlikIdentity.TryParseUser(item.InputUser, directories, out var owner, out var error))
         {
             item.SetResult(ItemStatus.Error, error);
             return;

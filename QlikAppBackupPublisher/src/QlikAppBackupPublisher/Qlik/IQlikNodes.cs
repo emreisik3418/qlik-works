@@ -7,6 +7,7 @@ public interface IExportNode
 {
     string Host { get; }
     Task<QrsApp?> GetAppAsync(Guid appId, CancellationToken ct);
+    /// <summary>Kimlikte dizin yoksa yalnızca kullanıcı adına göre (tüm dizinler) döner.</summary>
     Task<IReadOnlyList<QrsApp>> GetAppsByOwnerAsync(QlikIdentity owner, CancellationToken ct);
     /// <summary>.qvf'i <paramref name="targetFile"/>'a indirir, boyutu döner.</summary>
     Task<long> ExportAppAsync(Guid appId, string targetFile, bool skipData, CancellationToken ct);

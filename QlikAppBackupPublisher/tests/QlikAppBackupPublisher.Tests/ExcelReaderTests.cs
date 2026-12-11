@@ -31,7 +31,7 @@ public class ExcelReaderTests : IDisposable
             wb.SaveAs(_file);
         }
 
-        var items = new ExcelListReader(new ExcelJobSettings { DefaultUserDirectory = "SIRKET" }).Read(_file);
+        var items = new ExcelListReader(new ExcelJobSettings { UserDirectories = ["SIRKET"] }).Read(_file);
 
         Assert.Equal(2, items.Count);
         Assert.Equal(4, items[0].SourceRow);

@@ -89,7 +89,10 @@ public sealed class QrsClient : IExportNode, IPublishNode, IDisposable
     public async Task<IReadOnlyList<QrsApp>> GetAppsByOwnerAsync(QlikIdentity owner, CancellationToken ct)
     {
         // QlikIdentity.TryParse tek tırnak içeren değerleri reddeder; filtreye güvenle girer.
-        var filter = $"owner.userDirectory eq '{owner.UserDirectory}' and owner.userId eq '{owner.UserId}'";
+        // Dizinsiz kimlikte yalnızca kullanıcı adıyla aranır; dizin süzmesi çağıran tarafta (izinli dizinler) yapılır.
+        var filter = owner.HasDirectory
+            ? $"owner.userDirectory eq '{owner.UserDirectory}' and owner.userId eq '{owner.UserId}'"
+            : $"owner.userId eq '{owner.UserId}'";
         return await GetJsonAsync<List<QrsApp>>("/qrs/app/full", $"filter={Uri.EscapeDataString(filter)}", ct) ?? [];
     }
 

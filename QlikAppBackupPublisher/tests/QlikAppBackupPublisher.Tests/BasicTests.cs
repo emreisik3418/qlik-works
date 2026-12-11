@@ -121,7 +121,7 @@ public class ExcelValidationTests
     public void Valid_row_sets_app_and_owner()
     {
         var item = Row(2, "a12345", "{11111111-2222-3333-4444-555555555555}");
-        ExcelListReader.Validate(item, "SIRKET", new Dictionary<Guid, int>());
+        ExcelListReader.Validate(item, ["SIRKET"], new Dictionary<Guid, int>());
         Assert.True(item.IsOpen);
         Assert.Equal(Guid.Parse("11111111-2222-3333-4444-555555555555"), item.AppId);
         Assert.Equal(new QlikIdentity("SIRKET", "a12345"), item.ExpectedOwner);
@@ -134,7 +134,7 @@ public class ExcelValidationTests
     public void Invalid_rows_are_errors(string user, string app, string reason)
     {
         var item = Row(2, user, app);
-        ExcelListReader.Validate(item, "SIRKET", new Dictionary<Guid, int>());
+        ExcelListReader.Validate(item, ["SIRKET"], new Dictionary<Guid, int>());
         Assert.Equal(ItemStatus.Error, item.Status);
         Assert.Contains(reason, item.Reason);
     }
@@ -145,8 +145,8 @@ public class ExcelValidationTests
         var seen = new Dictionary<Guid, int>();
         var a = Row(2, "a1", "11111111-2222-3333-4444-555555555555");
         var b = Row(3, "a1", "11111111222233334444555555555555");
-        ExcelListReader.Validate(a, "SIRKET", seen);
-        ExcelListReader.Validate(b, "SIRKET", seen);
+        ExcelListReader.Validate(a, ["SIRKET"], seen);
+        ExcelListReader.Validate(b, ["SIRKET"], seen);
         Assert.True(a.IsOpen);
         Assert.Equal(ItemStatus.Skipped, b.Status);
         Assert.Contains("satır: 2", b.Reason);
@@ -158,11 +158,11 @@ public class ExcelValidationTests
         var app = new QrsApp { Id = Guid.NewGuid(), Owner = new QrsUser { UserDirectory = "SIRKET", UserId = "b2" } };
 
         var strict = new WorkItem { ExpectedOwner = new QlikIdentity("SIRKET", "a1") };
-        ExcelWorkItemSource.CheckOwner(strict, app, requireMatch: true);
+        ExcelWorkItemSource.CheckOwner(strict, app, requireMatch: true, ["SIRKET"]);
         Assert.Equal(ItemStatus.Error, strict.Status);
 
         var loose = new WorkItem { ExpectedOwner = new QlikIdentity("SIRKET", "a1") };
-        ExcelWorkItemSource.CheckOwner(loose, app, requireMatch: false);
+        ExcelWorkItemSource.CheckOwner(loose, app, requireMatch: false, ["SIRKET"]);
         Assert.True(loose.IsOpen);
         Assert.Single(loose.Warnings);
     }
@@ -326,5 +326,67 @@ public class StreamNameTests
         Assert.Equal(other.Id, JobRunner.ResolveStream([Leavers, other], "_WORK_ISTEN AYRILANLAR").Id); // birebir olan kazanır
         var third = new QrsStream { Id = Guid.NewGuid(), Name = "_WORK_İSTEN AYRILANLAR" };
         Assert.Throws<InvalidOperationException>(() => JobRunner.ResolveStream([Leavers, third], "_WORK_ISTEN AYRİLANLAR"));
+    }
+}
+
+public class MultipleDirectoryTests
+{
+    private static readonly string[] Dirs = ["SIRKET", "SIRKETNET"];
+
+    private static QrsApp AppOwnedBy(string dir, string user) =>
+        new() { Id = Guid.NewGuid(), Name = "A", Owner = new QrsUser { Id = Guid.NewGuid(), UserDirectory = dir, UserId = user } };
+
+    [Fact]
+    public void User_without_directory_and_many_allowed_directories_is_directoryless()
+    {
+        Assert.True(QlikIdentity.TryParseUser("a1", Dirs, out var id, out _));
+        Assert.False(id.HasDirectory);
+        Assert.Equal("a1", id.ToString());
+    }
+
+    [Fact]
+    public void Single_allowed_directory_is_used_directly()
+    {
+        Assert.True(QlikIdentity.TryParseUser("a1", ["SIRKET"], out var id, out _));
+        Assert.Equal(new QlikIdentity("SIRKET", "a1"), id);
+    }
+
+    [Theory]
+    [InlineData("SIRKET", true)]
+    [InlineData("sirketnet", true)]
+    [InlineData("BASKA", false)]
+    public void Excel_owner_check_accepts_any_allowed_directory(string ownerDir, bool ok)
+    {
+        var item = new WorkItem { SourceRow = 2, InputUser = "a1", AppIdRaw = Guid.NewGuid().ToString() };
+        ExcelListReader.Validate(item, Dirs, new Dictionary<Guid, int>());
+        ExcelWorkItemSource.CheckOwner(item, AppOwnedBy(ownerDir, "a1"), requireMatch: true, Dirs);
+        Assert.Equal(ok, item.IsOpen);
+    }
+
+    [Fact]
+    public void Explicit_directory_in_list_must_match_exactly()
+    {
+        var item = new WorkItem { SourceRow = 2, InputUser = @"SIRKET\a1", AppIdRaw = Guid.NewGuid().ToString() };
+        ExcelListReader.Validate(item, Dirs, new Dictionary<Guid, int>());
+        ExcelWorkItemSource.CheckOwner(item, AppOwnedBy("SIRKETNET", "a1"), requireMatch: true, Dirs);
+        Assert.Equal(ItemStatus.Error, item.Status);
+    }
+
+    [Fact]
+    public void Empty_directory_list_accepts_any_directory()
+    {
+        var item = new WorkItem { SourceRow = 2, InputUser = "a1", AppIdRaw = Guid.NewGuid().ToString() };
+        ExcelListReader.Validate(item, [], new Dictionary<Guid, int>());
+        ExcelWorkItemSource.CheckOwner(item, AppOwnedBy("HERHANGI", "a1"), requireMatch: true, []);
+        Assert.True(item.IsOpen);
+    }
+
+    [Fact]
+    public void Legacy_default_directory_still_works()
+    {
+        var s = new ExcelJobSettings { DefaultUserDirectory = "SIRKET" };
+        Assert.Equal<string>(new[] { "SIRKET" }, s.EffectiveUserDirectories);
+        s.UserDirectories = ["X", " x ", "Y"];
+        Assert.Equal<string>(new[] { "X", "Y" }, s.EffectiveUserDirectories);
     }
 }

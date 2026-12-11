@@ -268,6 +268,27 @@ public abstract class PublishJobSettings
     /// <summary>Daha önce aynı hedef stream'e işlenmiş app'leri (state dosyası) atla. --force ile ezilebilir.</summary>
     public bool SkipAlreadyProcessed { get; set; } = true;
 
+    /// <summary>
+    /// Kullanıcı "DOMAIN\" olmadan yazıldığında geçerli dizinler, ör. ["SIRKET", "SIRKETNET"].
+    /// Tek dizin varsa kullanıcı o dizinde aranır; birden fazlaysa kullanıcı adı eşleşen ve dizini listede olan sahip kabul edilir.
+    /// Liste (ve DefaultUserDirectory) boşsa tüm dizinler geçerlidir.
+    /// </summary>
+    public List<string> UserDirectories { get; set; } = [];
+
+    /// <summary>Eski tek dizin ayarı; UserDirectories boşsa kullanılır.</summary>
+    public string DefaultUserDirectory { get; set; } = "";
+
+    public IReadOnlyList<string> EffectiveUserDirectories
+    {
+        get
+        {
+            var list = UserDirectories.Where(d => !string.IsNullOrWhiteSpace(d)).Select(d => d.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (list.Count == 0 && !string.IsNullOrWhiteSpace(DefaultUserDirectory)) list.Add(DefaultUserDirectory.Trim());
+            return list;
+        }
+    }
+
     internal void ValidateCommon(string section, List<string> errors)
     {
         if (string.IsNullOrWhiteSpace(TargetStream)) errors.Add($"{section}:TargetStream boş olamaz.");
@@ -285,8 +306,6 @@ public sealed class ExcelJobSettings : PublishJobSettings
     public int HeaderSearchRows { get; set; } = 10;
     public string UserColumn { get; set; } = "User";
     public string AppIdColumn { get; set; } = "AppId";
-    /// <summary>Kullanıcı "DOMAIN\" içermiyorsa kullanılacak dizin.</summary>
-    public string DefaultUserDirectory { get; set; } = "";
     /// <summary>true: app sahibi Excel'deki kullanıcı değilse Error. false: uyarı yazılır, devam edilir.</summary>
     public bool RequireOwnerMatch { get; set; } = true;
 }
@@ -296,10 +315,9 @@ public sealed class LeaversJobSettings : PublishJobSettings
 {
     public string? Query { get; set; }
     public string? QueryFile { get; set; } = "queries\\leavers.sql";
-    /// <summary>Kolon yoksa veya boşsa DefaultUserDirectory kullanılır. Değer "DOMAIN\kullanici" ise dizin oradan alınır.</summary>
+    /// <summary>Kolon yoksa veya boşsa UserDirectories kullanılır. Değer "DOMAIN\kullanici" ise dizin oradan alınır.</summary>
     public string UserDirectoryColumn { get; set; } = "USER_DIRECTORY";
     public string UserIdColumn { get; set; } = "USER_ID";
-    public string DefaultUserDirectory { get; set; } = "";
     /// <summary>false: yalnızca yayınlanmamış (Work) app'ler. true: kullanıcının yayınlanmış app'leri de.</summary>
     public bool IncludePublishedApps { get; set; } = false;
 }

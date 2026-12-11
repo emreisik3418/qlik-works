@@ -30,7 +30,9 @@ public class JobRunnerTests : IDisposable
             Task.FromResult(Apps.TryGetValue(appId, out var a) ? a : null);
 
         public Task<IReadOnlyList<QrsApp>> GetAppsByOwnerAsync(QlikIdentity owner, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<QrsApp>>(Apps.Values.Where(a => owner.Matches(a.Owner!.UserDirectory, a.Owner.UserId)).ToList());
+            Task.FromResult<IReadOnlyList<QrsApp>>(Apps.Values.Where(a => owner.HasDirectory
+                ? owner.Matches(a.Owner!.UserDirectory, a.Owner.UserId)
+                : string.Equals(owner.UserId, a.Owner!.UserId, StringComparison.OrdinalIgnoreCase)).ToList());
 
         public async Task<long> ExportAppAsync(Guid appId, string targetFile, bool skipData, CancellationToken ct)
         {
@@ -377,5 +379,23 @@ public class JobRunnerTests : IDisposable
         Assert.Contains(items, i => i.InputUser == "b2" && i.Status == ItemStatus.Skipped && i.Reason.Contains("yayınlanmamış"));
         Assert.Contains(items, i => i.InputUser == "c3" && i.Reason == "Kullanıcının app'i yok");
         Assert.Contains(items, i => i.Status == ItemStatus.Error);
+    }
+
+    [Fact]
+    public async Task Leavers_without_directory_column_take_apps_from_all_allowed_directories()
+    {
+        var a = NewApp("A", "a1");
+        a.Owner!.UserDirectory = "SIRKET";
+        var b = NewApp("B", "a1");
+        b.Owner!.UserDirectory = "SIRKETNET";
+        var c = NewApp("C", "a1");
+        c.Owner!.UserDirectory = "BASKA";
+        var settings = new LeaversJobSettings { UserDirectories = ["SIRKET", "SIRKETNET"], TargetStream = Target.Name };
+        IReadOnlyList<LeaverRecord> rows = [new(1, "", "a1")];
+        var source = new LeaversWorkItemSource(_ => Task.FromResult(rows), "test", settings);
+
+        var items = await source.LoadAsync(ExportWith(a, b, c), CancellationToken.None);
+
+        Assert.Equal<string>(new[] { "A", "B" }, items.Select(i => i.App!.Name).OrderBy(n => n));
     }
 }

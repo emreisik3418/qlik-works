@@ -35,7 +35,7 @@ public sealed class ExcelWorkItemSource(string path, ExcelJobSettings settings, 
                     continue;
                 }
                 item.App = app;
-                CheckOwner(item, app, settings.RequireOwnerMatch);
+                CheckOwner(item, app, settings.RequireOwnerMatch, settings.EffectiveUserDirectories);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -46,12 +46,13 @@ public sealed class ExcelWorkItemSource(string path, ExcelJobSettings settings, 
         return items;
     }
 
-    internal static void CheckOwner(WorkItem item, QrsApp app, bool requireMatch)
+    internal static void CheckOwner(WorkItem item, QrsApp app, bool requireMatch, IReadOnlyList<string> directories)
     {
         if (item.ExpectedOwner is null) return;
-        if (item.ExpectedOwner.Matches(app.Owner?.UserDirectory, app.Owner?.UserId)) return;
+        if (item.ExpectedOwner.MatchesOwner(app.Owner?.UserDirectory, app.Owner?.UserId, directories)) return;
 
-        var message = $"App sahibi listedeki kullanıcı değil: listede {item.ExpectedOwner}, Qlik'te {app.Owner?.ToString() ?? "(yok)"}";
+        var allowed = item.ExpectedOwner.HasDirectory || directories.Count == 0 ? "" : $" (izinli dizinler: {string.Join(", ", directories)})";
+        var message = $"App sahibi listedeki kullanıcı değil: listede {item.ExpectedOwner}{allowed}, Qlik'te {app.Owner?.ToString() ?? "(yok)"}";
         if (requireMatch) item.SetResult(ItemStatus.Error, message);
         else item.Warnings.Add(message);
     }
@@ -75,6 +76,7 @@ public sealed class LeaversWorkItemSource(
         var leavers = await readLeavers(ct);
         var items = new List<WorkItem>();
         var seenUsers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var directories = settings.EffectiveUserDirectories;
 
         foreach (var leaver in leavers)
         {
@@ -83,7 +85,7 @@ public sealed class LeaversWorkItemSource(
             var raw = string.IsNullOrEmpty(leaver.UserDirectory) || leaver.UserId.Contains('\\')
                 ? leaver.UserId
                 : $"{leaver.UserDirectory}\\{leaver.UserId}";
-            if (!QlikIdentity.TryParse(raw, settings.DefaultUserDirectory, out var user, out var error))
+            if (!QlikIdentity.TryParseUser(raw, directories, out var user, out var error))
             {
                 items.Add(Info(leaver.RowNumber, raw, ItemStatus.Error, error));
                 continue;
@@ -93,7 +95,9 @@ public sealed class LeaversWorkItemSource(
             IReadOnlyList<QrsApp> apps;
             try
             {
-                apps = await exportNode.GetAppsByOwnerAsync(user, ct);
+                apps = (await exportNode.GetAppsByOwnerAsync(user, ct))
+                    .Where(a => user.MatchesOwner(a.Owner?.UserDirectory, a.Owner?.UserId, directories))
+                    .ToList();
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {

@@ -110,11 +110,11 @@ QlikAppBackupPublisher/
     "ServiceUserTarget": { "AppName": "", "SubAppName": "", "Ip": "", "SensitiveDataName": "" }    // "DOMAIN\\kullanici;sifre"
   },
   "Database": { "Provider": "Oracle", "CredentialSource": "Sbox", "ConnectionString": "Data Source=DB-SUNUCU:1521/SERVIS_ADI" },
-  "ExcelJob":   { "UserColumn": "User", "AppIdColumn": "AppId", "DefaultUserDirectory": "SIRKET", "RequireOwnerMatch": true,
+  "ExcelJob":   { "UserColumn": "User", "AppIdColumn": "AppId", "UserDirectories": [ "SIRKET", "SIRKETNET" ], "RequireOwnerMatch": true,
                   "TargetStream": "Yedek Uygulamalar", "PublishMode": "ImportedCopy", "OwnerMode": "Original",
                   "WhenTargetExists": "Skip", "NameTemplate": "{AppName}" },
   "LeaversJob": { "QueryFile": "queries\\leavers.sql", "UserDirectoryColumn": "USER_DIRECTORY", "UserIdColumn": "USER_ID",
-                  "DefaultUserDirectory": "SIRKET", "IncludePublishedApps": false,
+                  "UserDirectories": [ "SIRKET", "SIRKETNET" ], "IncludePublishedApps": false,
                   "TargetStream": "Ayrilan Kullanici Uygulamalari", "NameTemplate": "{AppName} ({OwnerUserId})" },
   "Processing": { "MaxDegreeOfParallelism": 1, "MaxAppsPerRun": 100, "BackupFolder": "D:\\QlikAppBackupPublisher\\backups",
                   "ReportFolder": "reports", "StateFolder": "state", "DeleteImportedCopyOnFailure": true }
@@ -124,7 +124,12 @@ QlikAppBackupPublisher/
 - Şifreler ve sunucuya özel değerler **`appsettings.local.json`**'a yazılır (örnek: `appsettings.local.example.json`, gitignore'da, publish ezmez). Dosya iznini görev hesabı ve yöneticilerle sınırlayın.
 - Her ayar `QABP_` önekli ortam değişkeniyle ezilebilir (ör. `QABP_Processing__MaxAppsPerRun=500`).
 - Göreli yollar exe klasörüne göre çözülür.
-- `TargetStream` stream adı ya da id'si olabilir.
+- `TargetStream` stream adı ya da id'si olabilir. Ad karşılaştırması Türkçe karakter farklarına dayanıklıdır; yine de id önerilir.
+- **`UserDirectories`** (her iş için): kullanıcı `DOMAIN\` olmadan yazıldığında geçerli dizinler.
+  - Tek dizin: kullanıcı o dizinde aranır.
+  - Birden fazla dizin: kullanıcı adı eşleşen ve dizini listede olan sahip kabul edilir. Excel'de app sahibi bu dizinlerden birindeyse eşleşir; leavers'ta kullanıcının listedeki tüm dizinlerdeki app'leri alınır.
+  - Boş liste: tüm dizinler geçerlidir.
+  - `DOMAIN\kullanici` yazılan satırlar her zaman birebir karşılaştırılır. Eski `DefaultUserDirectory` ayarı, liste boşsa hâlâ geçerlidir.
 - Sbox istemci sınıfları ve sertifika export'u `QlikDescriptionUpdater` README §3.1 ile aynıdır:
   `tools\generate-sbox-proxy.bat "http://SBOX-SUNUCU/HsmService.svc?wsdl"`.
 
@@ -136,7 +141,7 @@ Servis kullanıcısının (`X-Qlik-User`) QRS'te şunlara yetkisi olmalı: tüm 
 
 ## 4. Girdiler
 
-**Excel** (`samples/sample-list.xlsx`): başlıklar ilk 10 satırda aranır, büyük/küçük harf önemsiz. `User` `SIRKET\a12345` veya `a12345` (`DefaultUserDirectory` ile) olabilir. AppId `D`, `N` veya `{...}` biçiminde olabilir. Tekrar eden AppId'ler `Skipped`.
+**Excel** (`samples/sample-list.xlsx`): başlıklar ilk 10 satırda aranır, büyük/küçük harf önemsiz. `User` `SIRKET\a12345` veya `a12345` (`UserDirectories` ile) olabilir. AppId `D`, `N` veya `{...}` biçiminde olabilir. Tekrar eden AppId'ler `Skipped`.
 
 **Sorgu** (`queries/leavers.sql`): `USER_ID` zorunlu, `USER_DIRECTORY` isteğe bağlı. Sorguda olmayan kullanıcıların app'lerine dokunulmaz. Sorgu periyodik çalışacaksa state dosyası sayesinde aynı app tekrar yayınlanmaz; yine de sorguyu son N günle sınırlamak önerilir.
 
