@@ -165,11 +165,16 @@ public static class Program
 
         try
         {
-            await Step("Veritabanı", async () =>
+            IReadOnlyList<LeaverRecord> sampleLeavers = [];
+            await Step("Veritabanı / leavers sorgusu", async () =>
             {
                 var source = new LeaverSource(settings.Database, settings.LeaversJob, CreateDbCredentials(settings));
-                var version = await source.TestConnectionAsync(ct);
-                Log.Information("Veritabanı OK: {Provider} (kimlik: {Cred}), sürüm {Version}", settings.Database.Provider, settings.Database.CredentialSource, version);
+                var probe = await source.ProbeAsync(sampleSize: 5, ct);
+                Log.Information("Veritabanı OK: {Provider} (kimlik: {Cred}), sürüm {Version}, bağlanılan kullanıcı {DbUser}, roller: {Roles}",
+                    settings.Database.Provider, settings.Database.CredentialSource, probe.ServerVersion, probe.SessionUser, probe.SessionRoles);
+                Log.Information("Leavers sorgusu OK: {Count} satır. İlk kullanıcılar: {Sample}", probe.RowCount,
+                    string.Join(", ", probe.Sample.Select(r => string.IsNullOrEmpty(r.UserDirectory) ? r.UserId : $"{r.UserDirectory}\\{r.UserId}")));
+                sampleLeavers = probe.Sample;
             });
 
             QlikIdentity? identity = null;
@@ -203,6 +208,21 @@ public static class Program
                     if (string.IsNullOrWhiteSpace(target)) { Log.Warning("{Job}:TargetStream boş", jobName); continue; }
                     var stream = JobRunner.ResolveStream(streams, target);
                     Log.Information("{Job} hedef stream OK: {Stream} ({Id})", jobName, stream.Name, stream.Id);
+                }
+
+                // Sorgudan gelen kullanıcı adları Qlik'teki kullanıcı adlarıyla aynı mı (ör. sicil 9026098 ↔ Qlik N9026098)
+                var dirs = settings.LeaversJob.EffectiveUserDirectories;
+                var workNode = clients.Get(nodes.ExportHost);
+                foreach (var row in sampleLeavers.Where(r => r.UserId.Length > 0))
+                {
+                    var userId = row.UserId.Contains('\\') ? row.UserId[(row.UserId.IndexOf('\\') + 1)..] : row.UserId;
+                    var found = (await workNode.GetUsersByUserIdAsync(userId, ct))
+                        .Where(u => dirs.Count == 0 || dirs.Contains(u.UserDirectory, StringComparer.OrdinalIgnoreCase)).ToList();
+                    if (found.Count == 0)
+                        Log.Warning("Sorgudaki '{UserId}' Qlik'te (dizinler: {Dirs}) kullanıcı olarak yok. USER_ID Qlik'teki kullanıcı adıyla aynı olmalı; " +
+                                    "gerekirse sorguda dönüştürün (ör. 'N' || SICIL AS USER_ID).", userId, dirs.Count == 0 ? "tümü" : string.Join(", ", dirs));
+                    else
+                        Log.Information("Sorgudaki '{UserId}' Qlik'te bulundu: {Users}", userId, string.Join(", ", found));
                 }
             });
 

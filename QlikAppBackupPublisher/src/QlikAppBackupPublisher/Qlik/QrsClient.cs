@@ -96,6 +96,13 @@ public sealed class QrsClient : IExportNode, IPublishNode, IDisposable
         return await GetJsonAsync<List<QrsApp>>("/qrs/app/full", $"filter={Uri.EscapeDataString(filter)}", ct) ?? [];
     }
 
+    /// <summary>ping: kullanıcı adının Qlik'te hangi dizinlerde olduğunu bulur.</summary>
+    public async Task<IReadOnlyList<QrsUser>> GetUsersByUserIdAsync(string userId, CancellationToken ct)
+    {
+        var filter = $"userId eq '{userId.Replace("'", "''")}'";
+        return await GetJsonAsync<List<QrsUser>>("/qrs/user", $"filter={Uri.EscapeDataString(filter)}", ct) ?? [];
+    }
+
     public async Task<IReadOnlyList<QrsStream>> GetStreamsAsync(CancellationToken ct) =>
         await GetJsonAsync<List<QrsStream>>("/qrs/stream", null, ct) ?? [];
 

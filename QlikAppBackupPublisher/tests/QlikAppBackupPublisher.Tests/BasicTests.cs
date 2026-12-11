@@ -390,3 +390,18 @@ public class MultipleDirectoryTests
         Assert.Equal<string>(new[] { "X", "Y" }, s.EffectiveUserDirectories);
     }
 }
+
+public class DbErrorHintTests
+{
+    [Fact]
+    public void Ora01031_hint_names_session_user()
+    {
+        var hint = LeaverSource.ExplainDbError("ORA-01031: yetkiler yetersiz", "QLIK_RO");
+        Assert.Contains("QLIK_RO", hint);
+        Assert.Contains("WITH GRANT OPTION", hint);
+    }
+
+    [Fact]
+    public void Other_errors_have_no_hint() =>
+        Assert.Null(LeaverSource.ExplainDbError("ORA-12541: TNS:no listener", "X"));
+}
