@@ -296,3 +296,35 @@ public class SettingsTests
         Assert.Throws<InvalidOperationException>(() => s.Validate(JobKind.Excel));
     }
 }
+
+public class StreamNameTests
+{
+    private static readonly QrsStream Leavers = new() { Id = Guid.NewGuid(), Name = "_WORK_İŞTEN AYRILANLAR" };   // İ tek karakter
+    private static readonly QrsStream Workers = new() { Id = Guid.NewGuid(), Name = "_WORK_ÇALIŞANLAR" };
+
+    [Theory]
+    [InlineData("_WORK_İŞTEN AYRILANLAR")]          // birebir
+    [InlineData("_WORK_İŞTEN AYRILANLAR")]        // ayrışık (I + nokta, S + çengel)
+    [InlineData("_work_işten ayrılanlar")]                     // Türkçe küçük harf
+    [InlineData("_WORK_İŞTEN  AYRILANLAR ")]   // bölünmez + çift boşluk
+    [InlineData("_WORK_ISTEN AYRILANLAR")]                     // Türkçe karaktersiz (tek aksan duyarsız eşleşme)
+    public void ResolveStream_tolerates_turkish_character_variants(string configured) =>
+        Assert.Equal(Leavers.Id, JobRunner.ResolveStream([Leavers, Workers], configured).Id);
+
+    [Fact]
+    public void Not_found_message_lists_similar_streams_with_code_points()
+    {
+        var ex = Assert.Throws<InvalidOperationException>(() => JobRunner.ResolveStream([Leavers, Workers], "_WORK_AYRILANLAR_ESKI"));
+        Assert.Contains("[U+0130]", ex.Message);
+        Assert.Contains(Leavers.Id.ToString(), ex.Message);
+    }
+
+    [Fact]
+    public void Loose_match_with_two_candidates_is_ambiguous()
+    {
+        var other = new QrsStream { Id = Guid.NewGuid(), Name = "_WORK_ISTEN AYRILANLAR" };
+        Assert.Equal(other.Id, JobRunner.ResolveStream([Leavers, other], "_WORK_ISTEN AYRILANLAR").Id); // birebir olan kazanır
+        var third = new QrsStream { Id = Guid.NewGuid(), Name = "_WORK_İSTEN AYRILANLAR" };
+        Assert.Throws<InvalidOperationException>(() => JobRunner.ResolveStream([Leavers, third], "_WORK_ISTEN AYRİLANLAR"));
+    }
+}

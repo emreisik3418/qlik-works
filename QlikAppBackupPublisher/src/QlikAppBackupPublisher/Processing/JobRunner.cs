@@ -148,27 +148,57 @@ public sealed class JobRunner
 
     internal static QrsStream ResolveStream(IReadOnlyList<QrsStream> streams, string nameOrId)
     {
-        var key = nameOrId.Trim();
+        var key = QlikNames.Normalize(nameOrId);
         if (Guid.TryParse(key, out var id))
             return streams.FirstOrDefault(s => s.Id == id)
-                   ?? throw new InvalidOperationException($"Hedef stream bulunamadı (id): {id}");
+                   ?? throw new InvalidOperationException($"Hedef stream bulunamadı (id): {id}. Servis kullanıcısının stream'i görme yetkisini kontrol edin.");
 
-        var matches = streams.Where(s => string.Equals(s.Name.Trim(), key, StringComparison.OrdinalIgnoreCase)).ToList();
+        var matches = streams.Where(s => QlikNames.AreEqual(s.Name, key)).ToList();
+        if (matches.Count == 0)
+        {
+            // Türkçe karakter farkı (İ/I, Ş/S, ı/i ...) olabilir: tek bir aksan duyarsız eşleşme varsa onu kullan
+            var loose = streams.Where(s => QlikNames.AreLooselyEqual(s.Name, key)).ToList();
+            if (loose.Count == 1)
+            {
+                Log.Warning("Hedef stream '{Key}' birebir bulunamadı; Türkçe karakter farkıyla '{Name}' ({Id}) kullanılıyor. " +
+                            "Karışıklık olmaması için TargetStream'e stream id'sini yazın.", key, loose[0].Name, loose[0].Id);
+                return loose[0];
+            }
+            matches = loose;
+        }
+
         return matches.Count switch
         {
             1 => matches[0],
-            0 => throw new InvalidOperationException($"Hedef stream bulunamadı: '{key}'. Servis kullanıcısının stream'i görme yetkisini de kontrol edin."),
-            _ => throw new InvalidOperationException($"'{key}' adında {matches.Count} stream var; TargetStream'e stream id'sini yazın.")
+            0 => throw new InvalidOperationException(
+                $"Hedef stream bulunamadı: '{key}' (karakterler: {QlikNames.Describe(key)}). " +
+                $"Servis kullanıcısının gördüğü {streams.Count} stream içinde benzerleri: {SimilarStreams(streams, key)}. " +
+                "Ad birebir eşleşmiyorsa TargetStream'e QMC'deki stream id'sini yazın."),
+            _ => throw new InvalidOperationException(
+                $"'{key}' adına uyan {matches.Count} stream var ({string.Join(", ", matches.Select(m => $"{m.Name} = {m.Id}"))}); TargetStream'e stream id'sini yazın.")
         };
+    }
+
+    private static string SimilarStreams(IReadOnlyList<QrsStream> streams, string key)
+    {
+        var words = QlikNames.Normalize(key).Split(' ', '_', '-').Where(w => w.Length >= 4).ToList();
+        var similar = streams
+            .Where(s => words.Any(w => s.Name.Contains(w, StringComparison.OrdinalIgnoreCase) ||
+                                       QlikNames.AreLooselyEqual(s.Name, key) ||
+                                       QlikNames.Normalize(s.Name).Split(' ', '_', '-').Any(x => QlikNames.AreLooselyEqual(x, w))))
+            .Take(15)
+            .Select(s => $"'{s.Name}' [{QlikNames.Describe(s.Name)}] = {s.Id}")
+            .ToList();
+        return similar.Count == 0 ? "(yok)" : string.Join("; ", similar);
     }
 
     /// <summary>Her açık kaydı Planned / Skipped / Error yapar (saf; Qlik'e yazmaz).</summary>
     internal void Plan(List<WorkItem> items, QrsStream stream, IReadOnlyList<QrsApp> streamApps, ProcessedLedger ledger, bool force, DateTime now)
     {
         var byName = streamApps
-            .GroupBy(a => a.Name.Trim(), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
-        var claimedNames = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            .GroupBy(a => a.Name, QlikNames.Comparer)
+            .ToDictionary(g => g.Key, g => g.ToList(), QlikNames.Comparer);
+        var claimedNames = new Dictionary<string, int>(QlikNames.Comparer);
         var seenApps = new HashSet<Guid>();
 
         foreach (var item in items.Where(i => i.IsOpen))
