@@ -38,7 +38,7 @@ Varsayılan mod **DRY-RUN**'dır: plan ve rapor çıkar, hiçbir şey değişmez
 | `PublishMode` | **`ImportedCopy`** (varsayılan): datasız yedek import edilir, oluşan kopya publish edilir. Yayınlanmış app'ler de yedeklenebilir. · `OriginalApp`: yedekten sonra orijinal app publish edilir (yalnızca yayınlanmamış app'ler; yayınlı app `Error`). |
 | `OwnerMode` | **`Original`**: kopyanın sahibi orijinal app sahibi olur. · `ServiceUser`: import eden servis kullanıcısı sahip kalır. |
 | `WhenTargetExists` | **`Skip`**: hedef stream'de aynı isimde app varsa atla. · `Replace`: mevcut app'in içeriği yedekle değiştirilir (`PUT /qrs/app/{kopya}/replace?app={hedef}`), hedefin id/sahip/stream'i korunur, geçici kopya silinir. · `CreateNew`: aynı isimle bir app daha publish edilir. |
-| `NameTemplate` | `{AppName}` `{AppId}` `{OwnerUserId}` `{OwnerUserDirectory}` `{OwnerName}` `{Date}`. Varsayılan: Excel `{AppName}`, leavers `{AppName} ({OwnerUserId})` |
+| `NameTemplate` | `{AppName}` `{AppId}` `{OwnerUserId}` `{OwnerUserDirectory}` `{OwnerName}` `{Date}`. Varsayılan (iki iş için): `{AppName}_{OwnerUserId}_{AppId}`, ör. `Satış Raporu_9026098_84db4adc-...` |
 
 > Not: yedek **datasızdır**; publish edilen kopya script, sheet ve master item'ları taşır ama veri içermez. Kullanıcılar veriyi görmek için reload gerekir.
 
@@ -112,10 +112,10 @@ QlikAppBackupPublisher/
   "Database": { "Provider": "Oracle", "CredentialSource": "Sbox", "ConnectionString": "Data Source=DB-SUNUCU:1521/SERVIS_ADI" },
   "ExcelJob":   { "UserColumn": "User", "AppIdColumn": "AppId", "UserDirectories": [ "SIRKET", "SIRKETNET" ], "RequireOwnerMatch": true,
                   "TargetStream": "Yedek Uygulamalar", "PublishMode": "ImportedCopy", "OwnerMode": "Original",
-                  "WhenTargetExists": "Skip", "NameTemplate": "{AppName}" },
+                  "WhenTargetExists": "Skip", "NameTemplate": "{AppName}_{OwnerUserId}_{AppId}" },
   "LeaversJob": { "QueryFile": "queries\\leavers.sql", "UserDirectoryColumn": "USER_DIRECTORY", "UserIdColumn": "USER_ID",
                   "UserDirectories": [ "SIRKET", "SIRKETNET" ], "IncludePublishedApps": false,
-                  "TargetStream": "Ayrilan Kullanici Uygulamalari", "NameTemplate": "{AppName} ({OwnerUserId})" },
+                  "TargetStream": "Ayrilan Kullanici Uygulamalari", "NameTemplate": "{AppName}_{OwnerUserId}_{AppId}" },
   "Processing": { "MaxDegreeOfParallelism": 1, "MaxAppsPerRun": 100, "BackupFolder": "D:\\QlikAppBackupPublisher\\backups",
                   "ReportFolder": "reports", "StateFolder": "state", "DeleteImportedCopyOnFailure": true }
 }
@@ -137,7 +137,8 @@ QlikAppBackupPublisher/
 Servis kullanıcısının (`X-Qlik-User`) QRS'te şunlara yetkisi olmalı: tüm app'leri okuma ve export, app import (upload), app sahibi değiştirme, hedef stream'lere publish, (Replace modunda) hedef app'i değiştirme ve geçici kopyaları silme. Pratikte RootAdmin veya bu işlemlere izin veren bir security rule.
 
 ### Yedek dosyaları
-`{BackupFolder}\{excel|leavers}\{yyyy-MM-dd}\{OwnerUserId}\{AppAdı}_{AppId}_{HHmmss}.qvf` + aynı adla `.json` (app id, ad, sahip, stream, export node'u, zaman).
+`{BackupFolder}\{sicil}\{AppAdı}_{AppId}_{yyyyMMdd_HHmmss}.qvf` + aynı adla `.json` (app id, ad, sahip, stream, export node'u, iş, zaman).
+Her kullanıcının (app sahibinin kullanıcı adı) tek bir klasörü vardır; klasör varsa yeniden kullanılır, Excel ve leavers yedekleri aynı klasörde birikir.
 
 ## 4. Girdiler
 

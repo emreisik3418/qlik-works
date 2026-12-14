@@ -142,7 +142,7 @@ public class JobRunnerTests : IDisposable
         Func<List<WorkItem>> items, ExcelJobSettings? settings = null, ProcessingSettings? processing = null,
         string? answer = "EVET", FakeExportNode? export = null, FakePublishNode? publish = null)
     {
-        settings ??= new ExcelJobSettings { TargetStream = Target.Name };
+        settings ??= new ExcelJobSettings { NameTemplate = "{AppName}", TargetStream = Target.Name };
         export ??= new FakeExportNode();
         publish ??= new FakePublishNode();
         var report = new FakeReport();
@@ -199,7 +199,8 @@ public class JobRunnerTests : IDisposable
         Assert.Equal(publish.NextCopyId, item.ResultAppId);
         Assert.True(File.Exists(item.BackupFile));
         Assert.True(File.Exists(Path.ChangeExtension(item.BackupFile!, ".json")));
-        Assert.Contains(Path.Combine("excel", "2026-12-11", "a1"), item.BackupFile);
+        Assert.Equal(Path.Combine(_root, "backups", "a1"), Path.GetDirectoryName(item.BackupFile));
+        Assert.EndsWith($"Rapor_{app.Id:D}_20261211_100000.qvf", item.BackupFile);
     }
 
     [Fact]
@@ -241,7 +242,7 @@ public class JobRunnerTests : IDisposable
         var existing = new QrsApp { Id = Guid.NewGuid(), Name = "Rapor" };
         var publish = new FakePublishNode();
         publish.StreamApps.Add(existing);
-        var settings = new ExcelJobSettings { TargetStream = Target.Name, WhenTargetExists = ExistingTargetMode.Replace };
+        var settings = new ExcelJobSettings { NameTemplate = "{AppName}", TargetStream = Target.Name, WhenTargetExists = ExistingTargetMode.Replace };
         var (runner, _, _, report) = Create(() => [ItemFor(app)], settings, export: ExportWith(app), publish: publish);
 
         await runner.RunAsync(new RunOptions(null, true, true, false), CancellationToken.None);
@@ -292,7 +293,7 @@ public class JobRunnerTests : IDisposable
     {
         var work = NewApp("Taslak");
         var published = NewApp("Yayında", published: true);
-        var settings = new ExcelJobSettings { TargetStream = Target.Name, PublishMode = PublishMode.OriginalApp };
+        var settings = new ExcelJobSettings { NameTemplate = "{AppName}", TargetStream = Target.Name, PublishMode = PublishMode.OriginalApp };
         var (runner, _, publish, report) = Create(() => [ItemFor(work, 2), ItemFor(published, 3)], settings,
             export: ExportWith(work, published));
 
@@ -397,5 +398,28 @@ public class JobRunnerTests : IDisposable
         var items = await source.LoadAsync(ExportWith(a, b, c), CancellationToken.None);
 
         Assert.Equal<string>(new[] { "A", "B" }, items.Select(i => i.App!.Name).OrderBy(n => n));
+    }
+
+    [Fact]
+    public async Task Default_name_appends_owner_sicil_and_app_id()
+    {
+        var app = NewApp("Rapor", "9026098");
+        var (runner, _, _, report) = Create(() => [ItemFor(app)], new ExcelJobSettings { TargetStream = Target.Name }, export: ExportWith(app));
+
+        await runner.RunAsync(new RunOptions(null, false, false, false), CancellationToken.None);
+
+        Assert.Equal($"Rapor_9026098_{app.Id:D}", Assert.Single(report.Items!).TargetName);
+    }
+
+    [Fact]
+    public void Backups_of_same_user_share_one_folder()
+    {
+        var a = NewApp("A", "9026098");
+        var b = NewApp("B", "9026098");
+        var first = JobRunner.BackupPath(_root, a, new DateTime(2026, 12, 14, 10, 0, 0));
+        var second = JobRunner.BackupPath(_root, b, new DateTime(2026, 12, 20, 9, 30, 5));
+        Assert.Equal(Path.Combine(_root, "9026098"), Path.GetDirectoryName(first));
+        Assert.Equal(Path.GetDirectoryName(first), Path.GetDirectoryName(second));
+        Assert.EndsWith($"B_{b.Id:D}_20261220_093005.qvf", second);
     }
 }

@@ -398,13 +398,17 @@ public sealed class JobRunner
         return source.Id;
     }
 
-    private string BackupPath(QrsApp app)
+    /// <summary>
+    /// {BackupFolder}\{sicil}\{AppAdı}_{AppId}_{yyyyMMdd_HHmmss}.qvf — her kullanıcının tek bir klasörü olur
+    /// (varsa yeniden kullanılır, ExportAppAsync içinde Directory.CreateDirectory), tüm yedekleri orada birikir.
+    /// </summary>
+    internal static string BackupPath(string backupFolder, QrsApp app, DateTime now)
     {
-        var now = _now();
-        var folder = Path.Combine(AppPaths.Resolve(_processing.BackupFolder), _job.ToString().ToLowerInvariant(),
-            now.ToString("yyyy-MM-dd"), NameTemplate.SafeFileName(app.Owner?.UserId ?? "sahipsiz", 60));
-        return Path.Combine(folder, $"{NameTemplate.SafeFileName(app.Name)}_{app.Id:D}_{now:HHmmss}.qvf");
+        var folder = Path.Combine(backupFolder, NameTemplate.SafeFileName(app.Owner?.UserId ?? "_sahipsiz", 60));
+        return Path.Combine(folder, $"{NameTemplate.SafeFileName(app.Name)}_{app.Id:D}_{now:yyyyMMdd_HHmmss}.qvf");
     }
+
+    private string BackupPath(QrsApp app) => BackupPath(AppPaths.Resolve(_processing.BackupFolder), app, _now());
 
     private void WriteBackupMetadata(string qvfFile, QrsApp app, WorkItem item)
     {

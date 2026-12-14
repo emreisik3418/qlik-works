@@ -263,7 +263,7 @@ public abstract class PublishJobSettings
     /// <summary>
     /// Publish adı. Yer tutucular: {AppName} {AppId} {OwnerUserId} {OwnerUserDirectory} {OwnerName} {Date} (yyyyMMdd).
     /// </summary>
-    public string NameTemplate { get; set; } = "{AppName}";
+    public string NameTemplate { get; set; } = "{AppName}_{OwnerUserId}_{AppId}";
 
     /// <summary>Daha önce aynı hedef stream'e işlenmiş app'leri (state dosyası) atla. --force ile ezilebilir.</summary>
     public bool SkipAlreadyProcessed { get; set; } = true;
