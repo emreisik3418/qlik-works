@@ -51,6 +51,19 @@ public class JobRunnerTests : IDisposable
         public List<string> Calls { get; } = new();
         public Guid NextCopyId { get; set; } = Guid.NewGuid();
         public bool FailPublish { get; set; }
+        /// <summary>İlk N publish çağrısı QRS'in "500 ... Composite not found" yanıtını döndürür.</summary>
+        public int PublishNotFoundCount { get; set; }
+        /// <summary>true: hata dönen publish sunucuda yine de gerçekleşmiş olur.</summary>
+        public bool NotFoundButPublished { get; set; }
+        /// <summary>Upload sonrası app ilk N GET'te görünmez.</summary>
+        public int InvisibleGets { get; set; }
+        public Dictionary<Guid, QrsApp> Apps { get; } = new();
+
+        public Task<QrsApp?> GetAppAsync(Guid appId, CancellationToken ct)
+        {
+            if (InvisibleGets > 0) { InvisibleGets--; return Task.FromResult<QrsApp?>(null); }
+            return Task.FromResult(Apps.TryGetValue(appId, out var a) ? a : null);
+        }
 
         public Task<IReadOnlyList<QrsStream>> GetStreamsAsync(CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<QrsStream>>([Target, new QrsStream { Id = Guid.NewGuid(), Name = "Diğer" }]);
@@ -62,7 +75,9 @@ public class JobRunnerTests : IDisposable
         {
             Assert.True(File.Exists(qvfFile));
             Calls.Add($"upload:{name}");
-            return Task.FromResult(new QrsApp { Id = NextCopyId, Name = name });
+            var app = new QrsApp { Id = NextCopyId, Name = name };
+            Apps[app.Id] = app;
+            return Task.FromResult(app);
         }
 
         public Task ChangeAppOwnerAsync(Guid appId, Guid ownerUserId, CancellationToken ct)
@@ -75,7 +90,24 @@ public class JobRunnerTests : IDisposable
         {
             Calls.Add($"publish:{appId}:{streamId}:{name}");
             if (FailPublish) throw new InvalidOperationException("publish hatası");
+            if (PublishNotFoundCount > 0)
+            {
+                PublishNotFoundCount--;
+                if (NotFoundButPublished) MarkPublished(appId, streamId);
+                throw new QrsException(System.Net.HttpStatusCode.InternalServerError,
+                    "PUT publish başarısız: HTTP 500 Internal Server Error {\"message\":\"Not Found 404 Composite not found\"}");
+            }
+            MarkPublished(appId, streamId);
             return Task.FromResult(new QrsApp { Id = appId, Name = name, Published = true });
+        }
+
+        private void MarkPublished(Guid appId, Guid streamId)
+        {
+            if (Apps.TryGetValue(appId, out var a))
+            {
+                a.Published = true;
+                a.Stream = new QrsStream { Id = streamId };
+            }
         }
 
         public Task ReplaceAppAsync(Guid sourceAppId, Guid targetAppId, CancellationToken ct)
@@ -135,7 +167,10 @@ public class JobRunnerTests : IDisposable
         ReportFolder = Path.Combine(_root, "reports"),
         StateFolder = Path.Combine(_root, "state"),
         MaxAppsPerRun = max,
-        SkipReportWhenNothingChanged = false
+        SkipReportWhenNothingChanged = false,
+        PublishRetryDelaySeconds = 0,
+        PublishRetryCount = 3,
+        ImportVisibleTimeoutSeconds = 5
     };
 
     private (JobRunner Runner, FakeExportNode Export, FakePublishNode Publish, FakeReport Report) Create(
@@ -421,5 +456,48 @@ public class JobRunnerTests : IDisposable
         Assert.Equal(Path.Combine(_root, "9026098"), Path.GetDirectoryName(first));
         Assert.Equal(Path.GetDirectoryName(first), Path.GetDirectoryName(second));
         Assert.EndsWith($"B_{b.Id:D}_20261220_093005.qvf", second);
+    }
+
+    [Fact]
+    public async Task Publish_not_found_is_retried_and_succeeds()
+    {
+        var app = NewApp("Rapor");
+        var publish = new FakePublishNode { PublishNotFoundCount = 2, InvisibleGets = 1 };
+        var (runner, _, _, report) = Create(() => [ItemFor(app)], export: ExportWith(app), publish: publish);
+
+        var outcome = await runner.RunAsync(new RunOptions(null, true, true, false), CancellationToken.None);
+
+        Assert.Equal(RunOutcome.Success, outcome);
+        Assert.Equal(3, publish.Calls.Count(c => c.StartsWith("publish:")));
+        Assert.DoesNotContain(publish.Calls, c => c.StartsWith("delete:"));
+        Assert.Equal(ItemStatus.Done, Assert.Single(report.Items!).Status);
+    }
+
+    [Fact]
+    public async Task Publish_that_succeeded_on_server_despite_error_is_not_repeated()
+    {
+        var app = NewApp("Rapor");
+        var publish = new FakePublishNode { PublishNotFoundCount = 1, NotFoundButPublished = true };
+        var (runner, _, _, report) = Create(() => [ItemFor(app)], export: ExportWith(app), publish: publish);
+
+        await runner.RunAsync(new RunOptions(null, true, true, false), CancellationToken.None);
+
+        Assert.Equal(1, publish.Calls.Count(c => c.StartsWith("publish:")));
+        Assert.Equal(ItemStatus.Done, Assert.Single(report.Items!).Status);
+    }
+
+    [Fact]
+    public async Task Persistent_not_found_fails_with_step_name_and_removes_copy()
+    {
+        var app = NewApp("Rapor");
+        var publish = new FakePublishNode { PublishNotFoundCount = 99 };
+        var (runner, _, _, report) = Create(() => [ItemFor(app)], export: ExportWith(app), publish: publish);
+
+        await runner.RunAsync(new RunOptions(null, true, true, false), CancellationToken.None);
+
+        var item = Assert.Single(report.Items!);
+        Assert.Equal(ItemStatus.Error, item.Status);
+        Assert.Contains("publish adımında hata", item.Reason);
+        Assert.Equal($"delete:{publish.NextCopyId}", publish.Calls[^1]);
     }
 }

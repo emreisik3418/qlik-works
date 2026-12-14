@@ -54,7 +54,8 @@ Varsayılan mod **DRY-RUN**'dır: plan ve rapor çıkar, hiçbir şey değişmez
 | App daha önce aynı stream'e işlendi | `Skipped` (`--force` ile yeniden) |
 | Aynı çalıştırmada iki app aynı hedef ada düşüyor | İkincisi `Error`; `NameTemplate`'e `{OwnerUserId}` / `{AppId}` ekleyin |
 | `Replace` modunda hedef stream'de aynı adda birden fazla app | `Error` (hangisinin değişeceği belirsiz) |
-| POST/PUT/DELETE | Asla otomatik tekrar denenmez (yalnızca GET ve `.qvf` indirme retry'lı) |
+| Import sonrası app Stream node'unda henüz görünmüyor / owner-publish "not found" (404 ya da 500 + "not found") | App görünene kadar beklenir (`ImportVisibleTimeoutSeconds`), owner ve publish `PublishRetryCount` kez tekrar denenir. Publish tekrarından önce app'in zaten hedef stream'de olup olmadığına bakılır; iki kez publish edilmez |
+| Diğer POST/PUT/DELETE hataları | Otomatik tekrar denenmez (yalnızca GET ve `.qvf` indirme retry'lı). Hata mesajı adımı belirtir: `upload` / `owner` / `publish` / `replace adımında hata` |
 | Önceki zamanlanmış çalışma sürüyor | Yeni çalışma atlanır (`qlik-app-backup-publisher.lock`), çıkış kodu `3` |
 
 ## 2. Klasör yapısı

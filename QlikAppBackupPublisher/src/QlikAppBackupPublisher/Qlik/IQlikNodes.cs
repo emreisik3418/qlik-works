@@ -18,6 +18,8 @@ public interface IPublishNode
 {
     string Host { get; }
     Task<IReadOnlyList<QrsStream>> GetStreamsAsync(CancellationToken ct);
+    /// <summary>GET /qrs/app/{id} bu node üzerinden; 404 ise null.</summary>
+    Task<QrsApp?> GetAppAsync(Guid appId, CancellationToken ct);
     Task<IReadOnlyList<QrsApp>> GetAppsInStreamAsync(Guid streamId, CancellationToken ct);
     Task<QrsApp> UploadAppAsync(string qvfFile, string name, CancellationToken ct);
     Task ChangeAppOwnerAsync(Guid appId, Guid ownerUserId, CancellationToken ct);

@@ -345,14 +345,18 @@ public sealed class JobRunner
 
     private async Task<Guid> PublishImportedCopyAsync(WorkItem item, QrsApp source, string file, QrsStream stream, CancellationToken ct)
     {
-        var copy = await _publish.UploadAppAsync(file, item.TargetName!, ct);
+        QrsApp copy;
+        try { copy = await _publish.UploadAppAsync(file, item.TargetName!, ct); }
+        catch (QrsException ex) { throw new InvalidOperationException($"upload adımında hata ({_publish.Host}): {ex.Message}", ex); }
         item.ImportedCopyId = copy.Id;
         try
         {
+            await WaitUntilVisibleAsync(copy.Id, ct);
+
             if (item.Action == PlannedAction.Replace)
             {
                 var target = item.ExistingTarget!.Id;
-                await _publish.ReplaceAppAsync(copy.Id, target, ct);
+                await Step("replace", () => _publish.ReplaceAppAsync(copy.Id, target, ct));
                 // Kopya artık gereksiz; silinemezse yalnızca uyarı
                 try { await _publish.DeleteAppAsync(copy.Id, CancellationToken.None); }
                 catch (Exception ex) { item.Warnings.Add($"Geçici kopya silinemedi ({copy.Id}): {ex.Message}"); }
@@ -360,8 +364,8 @@ public sealed class JobRunner
             }
 
             if (_settings.OwnerMode == OwnerMode.Original && source.Owner is not null)
-                await _publish.ChangeAppOwnerAsync(copy.Id, source.Owner.Id, ct);
-            await _publish.PublishAppAsync(copy.Id, stream.Id, item.TargetName!, ct);
+                await WithNotFoundRetryAsync("owner", () => _publish.ChangeAppOwnerAsync(copy.Id, source.Owner.Id, ct), ct);
+            await PublishWithRetryAsync(copy.Id, stream, item.TargetName!, ct);
             return copy.Id;
         }
         catch
@@ -391,12 +395,83 @@ public sealed class JobRunner
     {
         if (item.Action == PlannedAction.Replace)
         {
-            await _publish.ReplaceAppAsync(source.Id, item.ExistingTarget!.Id, ct);
-            return item.ExistingTarget.Id;
+            await Step("replace", () => _publish.ReplaceAppAsync(source.Id, item.ExistingTarget!.Id, ct));
+            return item.ExistingTarget!.Id;
         }
-        await _publish.PublishAppAsync(source.Id, stream.Id, item.TargetName!, ct);
+        await PublishWithRetryAsync(source.Id, stream, item.TargetName!, ct);
         return source.Id;
     }
+
+    // ---------------------------------------------------------------- Stream node yardımcıları
+
+    /// <summary>Upload edilen app'in Stream node QRS'inde görünür olmasını bekler.</summary>
+    private async Task WaitUntilVisibleAsync(Guid appId, CancellationToken ct)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(_processing.ImportVisibleTimeoutSeconds);
+        var delay = TimeSpan.FromSeconds(Math.Max(0, _processing.PublishRetryDelaySeconds));
+        while (true)
+        {
+            QrsApp? app = null;
+            try { app = await _publish.GetAppAsync(appId, ct); }
+            catch (QrsException ex) when (IsNotFound(ex)) { /* henüz yok */ }
+            if (app is not null) return;
+            if (DateTime.UtcNow >= deadline)
+                throw new InvalidOperationException(
+                    $"Import edilen app {appId} {_processing.ImportVisibleTimeoutSeconds} sn içinde Stream node'unda ({_publish.Host}) görünmedi.");
+            _log.Information("Import edilen app {AppId} Stream node'unda henüz görünmüyor, bekleniyor...", appId);
+            await Task.Delay(delay, ct);
+        }
+    }
+
+    /// <summary>
+    /// Publish'i "not found" hatalarında tekrar dener. Her denemeden önce app'in zaten hedef stream'de olup
+    /// olmadığına bakılır; önceki deneme sunucuda başarılı olduysa ikinci kez publish edilmez.
+    /// </summary>
+    private Task PublishWithRetryAsync(Guid appId, QrsStream stream, string name, CancellationToken ct) =>
+        WithNotFoundRetryAsync("publish", async () =>
+        {
+            var current = await _publish.GetAppAsync(appId, ct);
+            if (current is { Published: true } && current.Stream?.Id == stream.Id)
+            {
+                _log.Information("App {AppId} zaten '{Stream}' stream'inde yayınlı; publish atlandı.", appId, stream.Name);
+                return;
+            }
+            await _publish.PublishAppAsync(appId, stream.Id, name, ct);
+        }, ct);
+
+    private async Task WithNotFoundRetryAsync(string step, Func<Task> action, CancellationToken ct)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                await action();
+                return;
+            }
+            catch (QrsException ex) when (IsNotFound(ex) && attempt < _processing.PublishRetryCount)
+            {
+                _log.Warning("{Step} adımı 'not found' aldı ({Attempt}/{Max}), {Delay} sn sonra tekrar denenecek: {Message}",
+                    step, attempt + 1, _processing.PublishRetryCount, _processing.PublishRetryDelaySeconds, ex.Message);
+                await Task.Delay(TimeSpan.FromSeconds(Math.Max(0, _processing.PublishRetryDelaySeconds)), ct);
+            }
+            catch (QrsException ex)
+            {
+                throw new InvalidOperationException($"{step} adımında hata ({_publish.Host}): {ex.Message}", ex);
+            }
+        }
+    }
+
+    private async Task Step(string step, Func<Task> action)
+    {
+        try { await action(); }
+        catch (QrsException ex) { throw new InvalidOperationException($"{step} adımında hata ({_publish.Host}): {ex.Message}", ex); }
+    }
+
+    /// <summary>404 veya gövdesinde "not found" geçen 500 (QRS bazen 404'ü 500 içinde döndürüyor).</summary>
+    internal static bool IsNotFound(QrsException ex) =>
+        ex.StatusCode == System.Net.HttpStatusCode.NotFound ||
+        (ex.StatusCode == System.Net.HttpStatusCode.InternalServerError &&
+         ex.Message.Contains("not found", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// {BackupFolder}\{sicil}\{AppAdı}_{AppId}_{yyyyMMdd_HHmmss}.qvf — her kullanıcının tek bir klasörü olur

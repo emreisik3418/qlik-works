@@ -331,6 +331,15 @@ public sealed class ProcessingSettings
     public string ReportFolder { get; set; } = "reports";
     /// <summary>İşlenen app kayıtları (tekrar işlemeyi önler).</summary>
     public string StateFolder { get; set; } = "state";
+    /// <summary>
+    /// Import sonrası yeni app'in Stream node'unda görünmesi için en fazla beklenecek süre.
+    /// Upload hemen ardından yapılan owner/publish çağrıları "not found" alabiliyor.
+    /// </summary>
+    public int ImportVisibleTimeoutSeconds { get; set; } = 60;
+    /// <summary>Owner/publish "not found" (404 veya 500 + not found) alırsa kaç kez tekrar denensin.</summary>
+    public int PublishRetryCount { get; set; } = 5;
+    public int PublishRetryDelaySeconds { get; set; } = 3;
+
     /// <summary>Import edilen kopya publish/replace sırasında hata alırsa silinsin mi (yetim kopya kalmasın).</summary>
     public bool DeleteImportedCopyOnFailure { get; set; } = true;
     /// <summary>EXECUTE'ta hiçbir şey yapılmadıysa ve hata yoksa rapor yazma.</summary>
